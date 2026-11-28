@@ -134,7 +134,7 @@ class WideRunTest(RunCase):
         chans = [u.split("/s/", 1)[1].split("?", 1)[0] for u in self.net.calls]
         self.assertEqual(len(chans), len(set(chans)))                                 # 채널마다 한 번
         self.assertEqual(len(chans), 8)                                               # 꼭 볼 것만일 때 7 → 나머지 표의 fxanal4 하나가 더
-        self.assertIn("picked=6 ctx=120 asked=6 posts=11 requests=8", self.logged())
+        self.assertIn("picked=6 ctx=700 asked=6 posts=11 requests=8", self.logged())
         d = self.doc()
         self.assertEqual([x["key"] for x in d["items"]], [CPI, AUCTION, CARD])        # 가짜 claude가 쓰지 않은 셋은 none
         self.assertEqual((d["dropped"]["none"], d["overview"]), (3, OVERVIEW))

@@ -361,8 +361,8 @@ class Claude:
         init = {"type": "system", "subtype": "init", "tools": self.tools, "mcp_servers": [], "skills": [], "slash_commands": [],
                 "model": "claude-fx-1"}
         blocks = [{"type": "text", "text": ans}] + ([{"type": "tool_use", "id": "t", "name": "Bash", "input": {}}] if self.tool_use else [])
-        done = {"type": "result", "subtype": "success", "is_error": False, "result": ans,
-                "usage": {"input_tokens": 100, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}
+        done = {"type": "result", "subtype": "success", "is_error": False, "result": ans,      # 점검 호출은 2.1.332에서 잰 깨끗한 값쯤
+                "usage": {"input_tokens": 700 if probe else 100, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}
         out = "\n".join(json.dumps(e, ensure_ascii=False) for e in (init, {"type": "assistant", "message": {"content": blocks}}, done))
         return types.SimpleNamespace(returncode=self.repair_code if fix else self.code, stdout=out.encode("utf-8"), stderr=b"")
 
@@ -417,7 +417,8 @@ class ContractTest(unittest.TestCase):
     def test_command_reuses_the_evening_isolation_with_its_own_system_text(self):
         cmd = F._command("claude", None)
         self.assertEqual(cmd[0], "claude")
-        self.assertEqual(cmd[1:], [F.SYSTEM if x == L.SYSTEM else x for x in L.ARGS])
+        self.assertEqual(cmd[1:], [*(F.SYSTEM if x == L.SYSTEM else x for x in L.ARGS), "--model", L.DEFAULT_MODEL])   # 저녁판과 같은 기본 모델
+        self.assertEqual(cmd[cmd.index("--effort") + 1], "medium")
         for flag in ("--safe-mode", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"):
             self.assertIn(flag, cmd)
         self.assertEqual(cmd[cmd.index("--tools") + 1], "")
@@ -1088,7 +1089,7 @@ class UpdateTest(unittest.TestCase):
     def test_model_failure_keeps_the_entry_without_summary_and_retries(self):
         doc, seen = self.run_update(claude=Claude(code=1))
         self.assertEqual([(r["summary"], r["summary_note"], r["model"]) for r in doc["reports"]], [(None, "model", None)] * 2)
-        self.assertEqual((seen["sum"], seen["ask"]), ("model", "exit"))
+        self.assertEqual((seen["sum"], seen["ask"], seen["why"]), ("model", "exit", "other"))      # 사건은 있는데 알아볼 사유가 없다
         self.assertEqual([self.state[k]["tries"] for k in ("kis", "kap")], [0, 0])     # 모델 실패는 셈하지 않는다
         F.validate(doc, TODAY)
         again, seen = self.run_update(doc, today=datetime.date(2026, 11, 18))           # 게시 뒤 7일 안 — 다시 받고 다시 묻는다
@@ -1099,6 +1100,21 @@ class UpdateTest(unittest.TestCase):
         for claude, code in ((Claude(tools=["Bash"]), "tools"), (Claude(tool_use=True), "tool_use"), (Claude(answer="not json"), "json")):
             _, seen = self.run_update(claude=claude)
             self.assertEqual((seen["sum"], seen["ask"]), ("model", code))
+
+    def test_a_failed_exit_carries_the_evening_reason(self):
+        """0이 아닌 종료의 하위 사유(why)는 저녁판의 판정 그대로 — 사용량 한도 · 실행 전 거부를 로그인 만료와 가른다."""
+        init = {"type": "system", "subtype": "init", "tools": [], "mcp_servers": [], "skills": [], "slash_commands": [], "model": "claude-fx-1"}
+        retry = {"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 1, "error_status": 429,
+                 "error": "rate_limit"}
+
+        def limited(lines):
+            out = "\n".join(json.dumps(e) for e in lines).encode("utf-8")
+            return lambda cmd, **kw: types.SimpleNamespace(returncode=1, stdout=out, stderr=b"429 " + KIS_GOOD["국채"].encode("utf-8"))
+        for want, lines in (("limit", [init, retry]), ("start", [])):
+            with self.subTest(want):
+                doc, seen = self.run_update(claude=limited(lines))
+                self.assertEqual((seen["sum"], seen["ask"], seen["why"]), ("model", "exit", want))
+                self.assertEqual([r["summary_note"] for r in doc["reports"]], ["model", "model"])
 
     def test_checked_out_answers_count_up_to_three_tries(self):
         bad = Claude(answer={"kis": {"국채": COPIED}, "kap": KAP_GOOD}, repair={"kis": {"국채": COPIED}})

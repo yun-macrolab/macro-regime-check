@@ -70,7 +70,8 @@ koreaap.com은 /admin만 막고, bond.co.kr에는 robots.txt가 없다(2026-11-2
 로그: 한 실행에 한 줄, 사용자 폴더의 .macro-notes/fi-weekly.log — 코드 · 개수 · 날짜뿐이다(요약 · 본문 · 숫자는 싣지 않는다).
   kis= · kap= : off(내림) · wait(때가 아님) · same(새 호 없음) · new(새 호를 실음) · retry(같은 호의 요약을 다시) · later(오늘 이미
                 받아 본 호) · fetch · timeout · budget · format(목록 · PDF 꼴이 다름) · cover(표지가 목록과 다름) · pypdf · pdf
-  sum= : ok · model(claude 실패 — 로그인 만료 등, ask= 에 evening_llm의 코드) · none · shape · banned · copy · number · term · name ·
+  sum= : ok · model(claude 실패 — ask= 에 evening_llm의 코드, why= 에 그 하위 사유: auth · limit · billing · model · server · other ·
+         start — 고쳐 쓰기 호출은 fix_ask= · fix_why=) · none · shape · banned · copy · number · term · name ·
          text(두 보고서면 'ok_copy'처럼 이어 붙인다), drop= 실은 요약에서 검사에 걸려 뺀 주제 수
   num= : ok · table
   code= : ok · switch · gone · dirty · scope · blind · head · commit · commits · moved · push · file · error(kind=) ·
@@ -790,40 +791,33 @@ def prompt_of(asked, mark, failed=None):
 
 
 def _command(exe, model):
-    """claude 명령 — 저녁판 evening_llm.ARGS 그대로에 시스템 문구만 이것으로."""
+    """claude 명령 — 저녁판 evening_llm.ARGS 그대로에 시스템 문구만 이것으로. 모델은 저녁판과 같은 기본(evening_llm.DEFAULT_MODEL)."""
     _, _, L = _evening()
-    if model is not None and not (isinstance(model, str) and MODEL_RE.fullmatch(model)):
+    model = L.DEFAULT_MODEL if model is None else model
+    if not (isinstance(model, str) and MODEL_RE.fullmatch(model)):
         raise ValueError("모델 이름 꼴이 아님")
     args = tuple(SYSTEM if x == L.SYSTEM else x for x in L.ARGS)
     if SYSTEM not in args:
         raise ValueError("시스템 문구 자리를 찾지 못함")
-    return [exe, *args, *(("--model", model) if model else ())]
+    return [exe, *args, "--model", model]
 
 
 def _call(text, run, exe, model, limit):
-    """claude를 한 번 부른다 → 사건들. evening_llm._call과 같은 격리(빈 임시 폴더 · 허용한 환경 변수 · 표준입력)."""
+    """claude를 한 번 부른다 → 사건들. evening_llm._call과 같은 격리(빈 임시 폴더 · 허용한 환경 변수 · 표준입력)와 같은 판정
+    (0이 아닌 종료의 하위 사유 why · 시간 초과의 사유 — evening_llm.events_of · timed_out)."""
     import shutil
     import tempfile
     _, _, L = _evening()
     cmd, cwd = _command(exe, model), tempfile.mkdtemp(prefix="fi-weekly-")
     try:
         r = run(cmd, input=text.encode("utf-8"), capture_output=True, cwd=cwd, env=L.claude_env(os.environ), timeout=limit)
-    except subprocess.TimeoutExpired:
-        raise L.Ask("timeout") from None
+    except subprocess.TimeoutExpired as e:
+        raise L.timed_out(e) from None
     except OSError:
         raise L.Ask("missing") from None
     finally:
         shutil.rmtree(cwd, ignore_errors=True)
-    if r.returncode != 0:
-        raise L.Ask("exit")
-    raw = r.stdout or b""
-    try:
-        rows = [json.loads(x) for x in raw.decode("utf-8").split("\n") if x.strip()] if len(raw) <= L.TH["llm_out_bytes"] else None
-    except ValueError:
-        rows = None
-    if rows is None or any(type(e) is not dict for e in rows):
-        raise L.Ask("stream")
-    return rows
+    return L.events_of(r)
 
 
 def summarize(asked, run, exe, model=None, failed=None):
@@ -831,7 +825,7 @@ def summarize(asked, run, exe, model=None, failed=None):
     failed = {key: {주제: 사유}}이면 고쳐 쓰기 — 같은 자료에 걸린 주제와 까닭만 덧붙여 그 주제만 묻는다(점검 호출은 첫 호출에서 했다)."""
     _, _, L = _evening()
     if failed is None:
-        L._judge(_call(L.PROBE, run, exe, model, L.TH["llm_probe_s"]), L.TH["llm_probe_tokens"])
+        L._judge(_call(L.PROBE, run, exe, model, L.TH["llm_probe_s"]), L.TH["llm_probe_tokens"], L.TH["llm_probe_tokens_min"])
     prompt = prompt_of(asked, L.nonce(), failed)
     limit = L.TH["llm_probe_tokens"] + int(L.TH["llm_char_tokens"] * len(prompt))
     answer, used, _ = L._judge(_call(prompt, run, exe, model, L.TH["llm_timeout_s"]), limit)
@@ -1176,7 +1170,7 @@ def _ask(pending, io, state, seen, model, claude):
     except L.Ask as e:
         for x in pending:
             x["entry"]["summary_note"] = "model"
-        seen.update(ask=e.code)
+        seen.update(ask=e.code, **({} if e.why is None else {"why": e.why}))
         return
     everyone = [t for y in pending for _, t in y["sections"]]      # 이 물음에 든 모든 글 — 베낌은 이것과 견준다
     results = {}
@@ -1188,7 +1182,7 @@ def _ask(pending, io, state, seen, model, claude):
         try:
             again, used2 = summarize(pending, io["run"], exe, model, failed)
         except L.Ask as e:
-            seen["fix_ask"] = e.code
+            seen.update(fix_ask=e.code, **({} if e.why is None else {"fix_why": e.why}))
         else:
             for x in pending:
                 items, still = results[x["key"]]
@@ -1543,7 +1537,7 @@ def parse(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="git · gh를 부르지 않고 <repo>/.work/fi_weekly_dry/에 쓴다")
     ap.add_argument("--force", action="store_true", help="때가 아니어도 목록을 보고, 같은 호여도 다시 받고 다시 묻는다")
     ap.add_argument("--off", default="", help="--dry-run에서 내린 것으로 볼 출처(kis,kap · all) — 올리는 실행은 저장소 변수 FI_WEEKLY_OFF")
-    ap.add_argument("--model", default=None, help="모델 이름(기본: 지정하지 않음)")
+    ap.add_argument("--model", default=None, help="모델 이름(기본: 저녁판과 같은 evening_llm.DEFAULT_MODEL)")
     ap.add_argument("--claude", default=None, help="claude 실행 파일(기본: PATH에서 찾는다)")
     ap.add_argument("--log", default=None, help="로그 파일(기본: 사용자 폴더의 .macro-notes/fi-weekly.log)")
     ap.add_argument("--tidy", action="store_true", help="이 파일의 잔재만 되돌린다(받기 · 묻기 · 올리기 없음)")

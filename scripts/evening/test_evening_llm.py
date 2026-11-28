@@ -100,11 +100,15 @@ def no_net(*a, **kw):
 
 class Claude:
     """가짜 claude — 부른 명령 · 표준입력 · 작업 폴더 · 환경을 적고 stream-json 줄을 낸다.
-    answer = {key: 문장 | None}(JSON으로 내보낸다) 또는 글자 그대로. 점검 호출에는 늘 짧은 답을 낸다."""
+    answer = {key: 문장 | None}(JSON으로 내보낸다) 또는 글자 그대로. 점검 호출에는 늘 짧은 답을 낸다.
+    점검 호출의 입력 토큰은 tokens(기본 700 — 2.1.332에서 잰 깨끗한 점검 ctx 700~706), init의 판은 version, 답한 모델은 answered_by
+    (없으면 명령의 --model 그대로 — result의 modelUsage 열쇠와 init의 model 둘 다)."""
 
     def __init__(self, answer=None, tools=(), mcp=(), skills=(), commands=(), tool_use=False, code=0, error=None, events=None,
-                 drop=(), result=None, bad_from=0, tokens=120, main_tokens=None, plugins=None, overview=None):
+                 drop=(), result=None, bad_from=0, tokens=700, main_tokens=None, plugins=None, overview=None, version="2.1.332",
+                 answered_by=None):
         self.overview = overview                  # 오늘 판 한 단락 물음(OVERVIEW_RULES)에 낼 답 — 문장 | None(JSON으로) 또는 글자 그대로
+        self.version, self.answered_by = version, answered_by
         self.tokens, self.main_tokens, self.plugins = tokens, main_tokens, plugins
         self.answer, self.tool_use, self.code, self.error, self.events = answer, tool_use, code, error, events
         self.lists = {"tools": list(tools), "mcp_servers": list(mcp), "skills": list(skills), "slash_commands": list(commands)}
@@ -122,12 +126,17 @@ class Claude:
             ov = self.overview
             answer = ov if isinstance(ov, str) and ov.startswith("{") else json.dumps({"overview": ov}, ensure_ascii=False)
         lists = self.lists if len(self.calls) > self.bad_from else {k: [] for k in self.lists}
-        init = {"type": "system", "subtype": "init", "cwd": cwd, **lists, "model": "claude-fx-1", "apiKeySource": "none"}
+        model = self.answered_by or (cmd[cmd.index("--model") + 1] if "--model" in cmd else "claude-fx-1")
+        init = {"type": "system", "subtype": "init", "cwd": cwd, **lists, "model": model, "apiKeySource": "none",
+                **({} if self.version is None else {"claude_code_version": self.version}),
+                **({"effort": cmd[cmd.index("--effort") + 1]} if "--effort" in cmd else {})}       # 받은 --effort를 그대로 싣는다
         init = {k: v for k, v in {**init, **({} if self.plugins is None else {"plugins": self.plugins})}.items() if k not in self.drop}
         used = self.tokens if probe or self.main_tokens is None else self.main_tokens
         usage = {"input_tokens": 3, "cache_creation_input_tokens": used - 3, "cache_read_input_tokens": 0, "output_tokens": 9}
         blocks = [{"type": "text", "text": answer}] + ([{"type": "tool_use", "id": "t1", "name": "Bash", "input": {}}] if self.tool_use else [])
-        done = {"type": "result", "subtype": "success", "is_error": False, "result": answer, "usage": usage, **(self.result or {})}
+        done = {"type": "result", "subtype": "success", "is_error": False, "result": answer, "usage": usage,
+                "modelUsage": {model: {"inputTokens": 3, "outputTokens": 9, "cacheReadInputTokens": 0, "cacheCreationInputTokens": used - 3}},
+                **(self.result or {})}
         events = self.events if self.events is not None else [init, {"type": "assistant", "message": {"content": blocks}}, done]
         out = "\n".join(e if isinstance(e, str) else json.dumps(e, ensure_ascii=False) for e in events) + "\n"
         return types.SimpleNamespace(returncode=self.code, stdout=out.encode("utf-8"), stderr=b"")
@@ -409,11 +418,13 @@ class CallTest(unittest.TestCase):
                "CLAUDE_CONFIG_DIR": "c", "TEMP": tempfile.gettempdir()}      # 임시 폴더 자리는 미리 정해 둔다(환경을 비우기 전에)
         with mock.patch.dict(os.environ, env, clear=True):
             facts, model = self.ask(claude)
-        self.assertEqual((facts, model), ({CPI: GOOD[CPI], AUCTION: None}, "claude-fx-1"))
+        self.assertEqual((facts, model), ({CPI: GOOD[CPI], AUCTION: None}, "claude-opus-5-5"))
         call, = claude.calls
         self.assertEqual(call.cmd, ["claude-fx.exe", "-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--setting-sources", "project",
-                                    "--disable-slash-commands", "--no-session-persistence", "--output-format", "stream-json", "--verbose",
-                                    "--system-prompt", L.SYSTEM])
+                                    "--disable-slash-commands", "--no-session-persistence", "--effort", "medium", "--output-format",
+                                    "stream-json", "--verbose", "--system-prompt", L.SYSTEM, "--model", "claude-opus-5-5"])
+        self.assertEqual(L.DEFAULT_MODEL, "claude-opus-5-5")                  # 별칭이 아닌 전체 이름 — 새 판을 조용히 따라가지 않는다
+        self.assertTrue(K.MODEL_RE.fullmatch(L.DEFAULT_MODEL))
         self.assertNotIn("--bare", call.cmd)
         self.assertEqual(call.text, "지어낸 물음 본문")                         # 글은 표준입력으로만
         self.assertTrue(L.SYSTEM.isascii())
@@ -421,7 +432,8 @@ class CallTest(unittest.TestCase):
         self.assertEqual(call.timeout, TH["llm_timeout_s"])
         self.assertEqual(TH["llm_timeout_s"], 180)
         self.assertEqual({k.upper() for k in call.env}, {"PATH", "USERPROFILE", "SYSTEMROOT", "APPDATA", "CLAUDE_CONFIG_DIR", "TEMP",
-                                                         "CLAUDE_CODE_DISABLE_CLAUDE_MDS"})
+                                                         "CLAUDE_CODE_DISABLE_CLAUDE_MDS", "DISABLE_AUTOUPDATER"})
+        self.assertEqual((call.env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"], call.env["DISABLE_AUTOUPDATER"]), ("1", "1"))   # 도는 중에 새 판을 받지 않는다
         self.assertTrue(call.empty)                                           # 부를 때는 빈 폴더였고
         self.assertFalse(os.path.exists(call.cwd))                            # 끝나면 지운다
         self.assertNotEqual(os.path.abspath(call.cwd), os.path.abspath(os.getcwd()))
@@ -432,7 +444,8 @@ class CallTest(unittest.TestCase):
         self.ask(claude, model="claude-fx-2")
         self.assertNotEqual(claude.calls[0].cwd, claude.calls[1].cwd)
         self.assertEqual(claude.calls[1].cmd[-2:], ["--model", "claude-fx-2"])
-        self.assertNotIn("--model", claude.calls[0].cmd)                      # 기본은 지정하지 않는다(CLI 기본)
+        self.assertEqual(claude.calls[0].cmd[-2:], ["--model", L.DEFAULT_MODEL])     # 기본은 전체 이름으로 고정한 모델(CLI 기본에 맡기지 않는다)
+        self.assertEqual(claude.calls[0].cmd.count("--model"), 1)
         with self.assertRaises(ValueError):
             self.ask(claude, model="x; rm -rf")
 
@@ -479,9 +492,9 @@ class ProbeTest(unittest.TestCase):
 
     def test_probe_sends_no_post_and_runs_every_time(self):
         claude = Claude({})
-        self.assertEqual(L.probe(claude, "claude-fx.exe"), 120)                # 실린 입력 토큰을 돌려준다(로그의 ctx)
+        self.assertEqual(L.probe(claude, "claude-fx.exe"), 700)                # 실린 입력 토큰을 돌려준다(로그의 ctx)
         self.assertEqual((len(claude.calls), claude.calls[0].text, claude.calls[0].timeout), (1, L.PROBE, TH["llm_probe_s"]))
-        self.assertEqual(claude.calls[0].cmd[1:], list(L.ARGS))               # 본 호출과 같은 옵션
+        self.assertEqual(claude.calls[0].cmd[1:], [*L.ARGS, "--model", L.DEFAULT_MODEL])     # 본 호출과 같은 옵션 · 같은 기본 모델
         self.assertLess(len(L.PROBE), 200)
         L.probe(claude, "claude-fx.exe")
         self.assertEqual(len(claude.calls), 2)                                # 기억해 두지 않는다 — 그사이 바뀐 설정을 못 보게 된다
@@ -493,6 +506,202 @@ class ProbeTest(unittest.TestCase):
             with self.subTest(want), self.assertRaises(L.Ask) as cm:
                 L.probe(claude, "claude-fx.exe")
             self.assertEqual(cm.exception.code, want)
+
+
+INIT = {"type": "system", "subtype": "init", "tools": [], "mcp_servers": [], "skills": [], "slash_commands": [],
+        "model": "claude-opus-5-5", "claude_code_version": "2.1.332", "effort": "medium"}
+
+
+def retry(error, status=None):
+    return {"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 500, "error_status": status,
+            "error": error}
+
+
+def failed(status=None, text=F.CANARIES[0]):
+    """실패한 result 사건 — 결과 글에는 심어 둔 글자를 넣는다(로그 · 예외로 새지 않는지 본다)."""
+    return {"type": "result", "subtype": "success", "is_error": True, "result": text, "api_error_status": status,
+            "usage": {"input_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}
+
+
+class WhyTest(unittest.TestCase):
+    """0이 아닌 종료 · 실패한 result의 하위 사유(why) — 사건의 닫힌 낱말과 HTTP 상태로만 가른다. 코드는 그대로(exit · result · timeout)."""
+
+    def why(self, claude, fn=None):
+        with self.assertRaises(L.Ask) as cm:
+            (fn or (lambda c: L.probe(c, "claude-fx.exe")))(claude)
+        e = cm.exception
+        self.assertEqual(str(e), e.code)                                       # 예외의 글자는 코드뿐
+        self.assertIsNone(e.__cause__)
+        return e.code, e.why
+
+    def test_a_usage_limit_retry_then_a_failed_exit(self):
+        events = [INIT, retry("rate_limit", 429), retry("rate_limit", 429), failed(429)]
+        self.assertEqual(self.why(Claude({}, events=events, code=1)), ("exit", "limit"))
+
+    def test_no_init_means_the_cli_refused_before_running(self):
+        self.assertEqual(self.why(Claude({}, events=[], code=1)), ("exit", "start"))
+        self.assertEqual(self.why(Claude({}, events=["error: unknown option '--effort' " + F.CANARIES[0]], code=2)), ("exit", "start"))
+
+    def test_each_closed_word_and_status(self):
+        cases = {"auth": [INIT, failed(401)], "auth ": [INIT, retry("authentication_failed", 401)],
+                 "auth  ": [INIT, retry("oauth_org_not_allowed", 403)], "auth   ": [INIT, retry("unknown", 403)],
+                 "limit": [INIT, {"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": 1}}],
+                 "billing": [INIT, {"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "errorCode": "credits_required"}}],
+                 "billing ": [INIT, retry("billing_error", 400)], "billing  ": [INIT, {"type": "assistant", "error": "account_on_hold",
+                                                                                     "message": {"content": []}}],
+                 "model": [INIT, retry("model_not_found", 404)], "model ": [INIT, failed(404)],
+                 "server": [INIT, retry("overloaded", 529)], "server ": [INIT, failed(503)], "server  ": [INIT, retry("server_error", None)],
+                 "other": [INIT, failed(None)], "other ": [INIT, retry("something_new", 418)], "other  ": [INIT, failed("401")]}
+        for want, events in cases.items():
+            with self.subTest(want):
+                self.assertEqual(self.why(Claude({}, events=events, code=1)), ("exit", want.strip()))
+
+    def test_the_last_reason_wins(self):
+        events = [INIT, retry("overloaded", 529), retry("overloaded", 529), failed(401)]       # 재시도 끝의 사유
+        self.assertEqual(self.why(Claude({}, events=events, code=1)), ("exit", "auth"))
+
+    def test_a_failed_result_with_exit_zero_keeps_its_code(self):
+        self.assertEqual(self.why(Claude({}, events=[INIT, failed(429)])), ("result", "limit"))
+        self.assertEqual(self.why(Claude({}, result={"is_error": True})), ("result", "other"))
+
+    def test_a_timeout_carries_a_reason_only_when_one_is_seen(self):
+        seen = (json.dumps(INIT) + "\n" + json.dumps(retry("rate_limit", 429)) + "\n" + F.CANARIES[0]).encode("utf-8")
+        cases = {"limit": subprocess.TimeoutExpired("claude", 1, output=seen),
+                 None: subprocess.TimeoutExpired("claude", 1, output=F.CANARIES[0].encode("utf-8"))}
+        for want, boom in cases.items():
+            with self.subTest(want):
+                self.assertEqual(self.why(Claude({}, error=boom)), ("timeout", want))
+        self.assertEqual(self.why(Claude({}, error=subprocess.TimeoutExpired("claude", 1))), ("timeout", None))
+
+    def test_an_oversized_failure_is_not_read(self):
+        big = [INIT, {"type": "assistant", "message": {"content": [{"type": "text", "text": "가" * TH["llm_out_bytes"]}]}}, failed(429)]
+        self.assertEqual(self.why(Claude({}, events=big, code=1)), ("exit", "other"))
+
+    def test_stderr_is_never_read(self):
+        """사유는 표준오류 문구로 가르지 않는다 — 판마다 바뀐다."""
+        class Loud(Claude):
+            def __call__(self, *a, **kw):
+                r = super().__call__(*a, **kw)
+                return types.SimpleNamespace(returncode=r.returncode, stdout=r.stdout, stderr=b"429 rate_limit authentication_failed")
+        self.assertEqual(self.why(Loud({}, events=[], code=1)), ("exit", "start"))
+
+    def test_the_same_reasons_on_the_main_call(self):
+        events = [INIT, retry("rate_limit", 429), failed(429)]
+        ask = lambda c: L.ask("지어낸 물음", [CPI], c, "claude-fx.exe")
+        self.assertEqual(self.why(Claude({}, events=events, code=1), ask), ("exit", "limit"))
+
+
+class ModelTest(unittest.TestCase):
+    """모델 고정 — 기본은 전체 이름, 실제로 답한 모델이 다르면 기록만 하고 판은 그대로 쓴다(fail-open)."""
+
+    def test_the_same_model_answered(self):
+        meta = {}
+        self.assertEqual(L.ask("지어낸 물음", [CPI], Claude({}), "claude-fx.exe", meta=meta), ({CPI: None}, L.DEFAULT_MODEL))
+        self.assertEqual(meta, {"cli": "2.1.332", "effort": "medium", "model": L.DEFAULT_MODEL})
+
+    def test_a_different_model_is_recorded_but_used(self):
+        meta = {}
+        facts, model = L.ask("지어낸 물음", [CPI], Claude({CPI: GOOD[CPI]}, answered_by="claude-opus-5"), "claude-fx.exe", meta=meta)
+        self.assertEqual((facts, model), ({CPI: GOOD[CPI]}, "claude-opus-5"))                # 답은 그대로 쓰고 실제 모델을 돌려준다
+        self.assertEqual(meta, {"cli": "2.1.332", "effort": "medium", "model": "claude-opus-5", "remap": 1})
+
+    def test_the_answering_model_is_the_one_with_most_output(self):
+        usage = {L.DEFAULT_MODEL: {"outputTokens": 40}, "claude-opus-5": {"outputTokens": 900}, "bad model": {"outputTokens": 9999}}
+        meta = {}
+        _, model = L.ask("지어낸 물음", [CPI], Claude({}, result={"modelUsage": usage}), "claude-fx.exe", meta=meta)
+        self.assertEqual((model, meta["remap"]), ("claude-opus-5", 1))          # 대체 모델로 다시 돌린 답 — 꼴이 아닌 열쇠는 보지 않는다
+
+    def test_without_model_usage_the_init_model_is_used(self):
+        meta = {}
+        events = [{**INIT, "model": "claude-opus-5-5[1m]"}, {"type": "assistant", "message": {"content": [{"type": "text", "text": "{}"}]}},
+                  DONE]
+        self.assertEqual(L.ask("지어낸 물음", [CPI], Claude({}, events=events), "claude-fx.exe", meta=meta)[1], "claude-opus-5-5[1m]")
+        self.assertEqual(meta, {"cli": "2.1.332", "effort": "medium", "model": "claude-opus-5-5[1m]"})     # 꼬리([1m])만 다르면 바뀐 것이 아니다
+
+    def test_unknown_version_and_model(self):
+        meta = {}
+        events = [{k: v for k, v in INIT.items() if k not in ("model", "claude_code_version", "effort")},
+                  {"type": "assistant", "message": {"content": [{"type": "text", "text": "{}"}]}}, DONE]
+        self.assertEqual(L.ask("지어낸 물음", [CPI], Claude({}, events=events), "claude-fx.exe", meta=meta)[1], None)
+        self.assertEqual(meta, {"cli": "?", "effort": "?", "model": "?", "remap": 1})
+        meta = {}
+        L.probe(Claude({}, version="2.1.332 " + F.CANARIES[0]), "claude-fx.exe", meta=meta)
+        self.assertEqual(meta["cli"], "?")                                     # 판의 꼴이 아닌 값은 적지 않는다
+
+    def test_the_effort_actually_applied_is_recorded_but_not_enforced(self):
+        """--effort medium이 실제로 적용됐는지는 init의 effort 칸으로만 본다 — 다르거나 없으면 기록만 하고 답은 그대로 쓴다(fail-open)."""
+        cases = {"high": "high", None: "?", "medium " + F.CANARIES[0]: "?", 3: "?", "ultracode": "?"}
+        for got, want in cases.items():
+            with self.subTest(got):
+                meta = {}
+                events = [{**{k: v for k, v in INIT.items() if k != "effort"}, **({} if got is None else {"effort": got})},
+                          {"type": "assistant", "message": {"content": [{"type": "text", "text": "{}"}]}}, DONE]
+                self.assertEqual(L.ask("지어낸 물음", [CPI], Claude({}, events=events), "claude-fx.exe", meta=meta),
+                                 ({CPI: None}, L.DEFAULT_MODEL))
+                self.assertEqual(meta["effort"], want)
+        meta = {}
+        L.probe(Claude({}), "claude-fx.exe", meta=meta)
+        self.assertEqual(meta["effort"], L.EFFORT)                             # 명령줄의 --effort가 init에 실린 그대로
+        self.assertEqual(L.EFFORT, "medium")
+
+    def test_the_log_shows_only_the_version_and_model_shapes(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "x.log")
+            with mock.patch("sys.stdout", new=io.StringIO()):
+                L.note(log, "t", "make", cli="2.1.332", model="claude-opus-5-5[1m]", remap=1)
+                L.note(log, "t", "make", cli="?", model="?")
+                L.note(log, "t", "make", cli="2.1 " + F.CANARIES[0], model="claude opus", why="limit")
+                L.note(log, "t", "make", why="Rate Limit " + F.CANARIES[0])
+                L.note(log, "t", "make", effort="medium", model="?")
+                L.note(log, "t", "make", effort="?")
+                L.note(log, "t", "make", effort="lowest")
+            with open(log, encoding="utf-8") as f:
+                lines = f.read().splitlines()
+        self.assertEqual(lines, ["t [evening_llm] make cli=2.1.332 model=claude-opus-5-5[1m] remap=1", "t [evening_llm] make cli=? model=?",
+                                 "t [evening_llm] make cli=(hidden) model=(hidden) why=limit", "t [evening_llm] make why=(hidden)",
+                                 "t [evening_llm] make effort=medium model=?", "t [evening_llm] make effort=?",
+                                 "t [evening_llm] make effort=(hidden)"])
+
+
+class StartupEventTest(unittest.TestCase):
+    """격리 점검의 빈틈 — 훅 · 플러그인 설치 사건은 tools, usage 칸이 빠지거나 점검 셈이 하한 아래면 context. 모르는 사건은 막지 않는다."""
+
+    def code(self, claude, fn=None):
+        with self.assertRaises(L.Ask) as cm:
+            (fn or (lambda c: L.probe(c, "claude-fx.exe")))(claude)
+        return cm.exception.code
+
+    def events(self, *more):
+        answer = {"type": "assistant", "message": {"content": [{"type": "text", "text": '{"ok":true}'}]}}
+        done = {**DONE, "usage": {"input_tokens": 3, "cache_creation_input_tokens": 697, "cache_read_input_tokens": 0}}
+        return [*more[:1], INIT, *more[1:], answer, done]
+
+    def test_hooks_and_plugin_installs_stop_it(self):
+        hook = {"type": "system", "subtype": "hook_started", "hook_id": "h", "hook_name": "SessionStart:x", "hook_event": "SessionStart"}
+        for name, events in {"훅 시작(init 앞)": self.events(hook), "훅 응답": self.events({}, {**hook, "subtype": "hook_response"}),
+                             "훅 진행": self.events({}, {**hook, "subtype": "hook_progress"}),
+                             "플러그인 설치": self.events({"type": "system", "subtype": "plugin_install", "status": "started"})}.items():
+            with self.subTest(name):
+                self.assertEqual(self.code(Claude({}, events=[e for e in events if e])), "tools")
+        ask = lambda c: L.ask("지어낸 물음", [CPI], c, "claude-fx.exe")
+        self.assertEqual(self.code(Claude({}, events=self.events({}, hook)[1:]), ask), "tools")           # 본 호출도 같다
+
+    def test_unknown_events_are_not_refused(self):
+        events = self.events({}, {"type": "system", "subtype": "something_new"}, {"type": "brand_new_event"})
+        self.assertEqual(L.probe(Claude({}, events=[e for e in events if e]), "claude-fx.exe"), 700)
+
+    def test_a_probe_below_the_floor_is_context(self):
+        self.assertEqual(TH["llm_probe_tokens_min"], 300)
+        self.assertEqual(self.code(Claude({}, tokens=200)), "context")         # 칸이 사라져 셈이 급락했다
+        self.assertEqual(self.code(Claude({}, tokens=TH["llm_probe_tokens_min"] - 1)), "context")
+        self.assertEqual(L.probe(Claude({}, tokens=TH["llm_probe_tokens_min"]), "claude-fx.exe"), TH["llm_probe_tokens_min"])
+        self.assertEqual(L.ask("지어낸 물음", [CPI], Claude({}, main_tokens=100), "claude-fx.exe")[0], {CPI: None})   # 본 호출은 하한이 없다
+
+    def test_a_missing_usage_field_is_context(self):
+        for k in L.USAGE:
+            with self.subTest(k):
+                usage = {f: 300 for f in L.USAGE if f != k}
+                self.assertEqual(self.code(Claude({}, result={"usage": usage})), "context")
 
 
 if __name__ == "__main__":

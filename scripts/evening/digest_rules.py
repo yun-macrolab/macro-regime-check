@@ -121,8 +121,10 @@ TH = {
     # 읽을거리(가린 뒤)가 llm_read_min자 미만이거나 읽힌 채널이 llm_chans_min곳 미만인 항목은 묻지 않는다 — 간추릴 것이 없으면 글 하나를
     # 통째로 바꿔 쓰게 된다. 맥락 상한(물음 말고 다른 것이 모델에게 실렸는가): 점검 호출의 입력 토큰은 llm_probe_tokens까지, 본 호출은
     # 거기에 물음 글자 수 × llm_char_tokens를 더한 데까지. 잰 값(2026-10-09, claude 2.1.294): 깨끗한 점검 호출 667토큰 · 사용자 규칙
-    # 파일 8개가 실렸을 때 9,040토큰 · 본 호출은 글자당 1.0토큰쯤(5,578자에 6,255토큰)
-    "llm_read_min": 300, "llm_chans_min": 1, "llm_probe_tokens": 1000, "llm_char_tokens": 1.3,
+    # 파일 8개가 실렸을 때 9,040토큰 · 본 호출은 글자당 1.0토큰쯤(5,578자에 6,255토큰). 판이 바뀌면 다시 잰다(지금 2.1.332에서 점검 ctx
+    # 700~706, 재측정 전 — 로그의 cli= · ctx=로 본다). 점검 호출이 llm_probe_tokens_min에 못 미쳐도 context다: 시스템 문구만으로도 수백
+    # 토큰이 실리므로, 그보다 적으면 usage의 칸이 바뀌어 적게 센 것이다(그대로 두면 상한 검사가 헛돈다)
+    "llm_read_min": 300, "llm_chans_min": 1, "llm_probe_tokens": 1000, "llm_probe_tokens_min": 300, "llm_char_tokens": 1.3,
     # 문장 검사: fact_min_chars~fact_chars자 · fact_sentences문장까지 · 글자 가운데 한글이 fact_hangul_min 이상. 공백·문장부호를 뺀 뒤 한 글과
     # 연속 copy_run자 이상 겹치거나 문장의 글자 copy_gram-gram 가운데 copy_ratio 이상이 한 글에 있으면 베낌. 조사를 뗀 어절이 한 글과
     # copy_stems개 이상 같은 차례로 이어져도, copy_piece자 이상 겹친 토막들이(어느 글의 것이든) 문장의 copy_cover 이상을 덮어도 베낌.

@@ -82,10 +82,32 @@ class ScriptTest(unittest.TestCase):
         for word in ('".macro-notes"', '"evening-summary-error.txt"', "Remove-Item -LiteralPath $ErrorFile", "Set-Content -LiteralPath $ErrorFile"):
             self.assertIn(word, code, word)
         self.assertLess(code.index("if ($code -eq 0)"), code.index("Set-Content -LiteralPath $ErrorFile"))
-        for word in ("code=context", "code=switch", "code=moved", "code=unread", "result, timeout or missing", "dirty, scope or head"):
+        for word in ("code=context", "code=switch", "code=moved", "code=unread", "code=exit, result or timeout", "dirty, scope or head",
+                     "code=missing", "code=stream", "code=tools or code=tool_use"):
             self.assertIn(word, code, word)                                   # 오류 안내에 새로 생긴 코드도 있다
+        self.assertNotIn("result, timeout or missing", code)                  # 모든 실패를 '로그인 만료'로 뭉쳐 안내하지 않는다
         for word in ("Invoke-Expression", "iex ", "DownloadString", "Invoke-WebRequest", "token", "password", "git push", "-Force origin"):
             self.assertNotIn(word.lower(), code.lower(), word)
+
+    def test_failure_guidance_follows_the_why_word(self):
+        """claude 실패의 하위 사유(evening_llm의 why=)마다 할 일이 다르다 — 사용량 한도 · 청구 · 모델 · 실행 전 거부를 로그인 만료와 가른다.
+        낱말 목록은 evening_llm의 것과 같다(WHY · STATUS의 값 + other · start)."""
+        import sys
+        sys.path.insert(0, HERE)
+        import evening_llm as L
+        code = self.code
+        block = code[code.index("$lines = @("):code.index("Set-Content -LiteralPath $ErrorFile")]
+        words = set(re.findall(r"why=(\w+)", block))
+        self.assertEqual(words, set(L.WHY.values()) | set(L.STATUS.values()) | {"other", "start"})
+        rows = {w: next(x for x in block.split("\n") if f"why={w} " in x) for w in words}
+        for word, want in {"auth": ("/login",), "limit": ("/usage", "reset time", "23:30 and 07:30"), "billing": ("billing", "credits"),
+                           "model": ("--model", "claude-opus-5-5", "model access"), "start": ("claude --version", "ARGS in evening_llm.py", "start claude once", "login"),
+                           "server": ("next scheduled run",)}.items():
+            for w in want:
+                self.assertIn(w, rows[word], (word, w))
+        self.assertIn(L.DEFAULT_MODEL, rows["model"])
+        self.assertNotIn("/login", rows["limit"] + rows["billing"] + rows["start"])    # 로그인 만료로 안내하지 않는다
+        self.assertIn("remap=1", block)
 
     def test_people_step_runs_first_and_cannot_change_the_result(self):
         """연준 인물 발언 게시(scripts/people_push.py, 2026-11-04) — 저녁판 앞에 따로 돈다(2026-11-04 검토 push-3: 그 sync가 끊긴 앞

@@ -49,7 +49,9 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(L.ARGS[:2], ("-p", "--safe-mode"))
         self.assertNotIn("--bare", L.ARGS)                                    # --bare는 구독 로그인을 읽지 않는다
         with mock.patch.dict(os.environ, {"PATH": "p", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "0", "GH_TOKEN": "x"}, clear=True):
-            self.assertEqual(L.claude_env(os.environ), {"PATH": "p", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"})
+            self.assertEqual(L.claude_env(os.environ), {"PATH": "p", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "DISABLE_AUTOUPDATER": "1"})
+        with mock.patch.dict(os.environ, {"PATH": "p", "DISABLE_AUTOUPDATER": "0"}, clear=True):
+            self.assertEqual(L.claude_env(os.environ)["DISABLE_AUTOUPDATER"], "1")        # 밖에서 꺼 두어도 늘 켜서 넘긴다
 
     def test_probe_stops_when_more_than_the_question_was_loaded(self):
         self.assertEqual(L.probe(Claude({}, tokens=TH["llm_probe_tokens"]), "claude-fx.exe"), TH["llm_probe_tokens"])
@@ -61,7 +63,7 @@ class ContextTest(unittest.TestCase):
     def test_main_call_is_bounded_by_the_size_of_the_question(self):
         prompt = "가" * 1000
         limit = TH["llm_probe_tokens"] + int(TH["llm_char_tokens"] * len(prompt))
-        self.assertEqual(L.ask(prompt, [CPI], Claude({}, main_tokens=limit), "claude-fx.exe"), ({CPI: None}, "claude-fx-1"))
+        self.assertEqual(L.ask(prompt, [CPI], Claude({}, main_tokens=limit), "claude-fx.exe"), ({CPI: None}, L.DEFAULT_MODEL))
         self.assertEqual(self.code(L.ask, prompt, [CPI], Claude({}, main_tokens=limit + 1), "claude-fx.exe"), "context")
 
     def test_unreadable_usage_is_not_a_pass(self):
@@ -69,18 +71,24 @@ class ContextTest(unittest.TestCase):
                              "캐시 칸이 글자": {"usage": {"input_tokens": 3, "cache_read_input_tokens": "x"}}, "목록": {"usage": [120]}}.items():
             with self.subTest(name):
                 self.assertEqual(self.code(L.probe, Claude({}, result=result), "claude-fx.exe"), "context")
-        self.assertEqual(L.probe(Claude({}, result={"usage": {"input_tokens": 200}}), "claude-fx.exe"), 200)      # 캐시 칸이 없으면 0으로 센다
+        for name, usage in {"캐시 칸 둘이 없음": {"input_tokens": 700}, "캐시 읽기 칸이 없음": {"input_tokens": 3, "cache_creation_input_tokens": 697},
+                            "null": {"input_tokens": 3, "cache_creation_input_tokens": 697, "cache_read_input_tokens": None}}.items():
+            with self.subTest(name):                                         # 칸이 빠지면 적게 센다 — 0으로 채우지 않고 context
+                self.assertEqual(self.code(L.probe, Claude({}, result={"usage": usage}), "claude-fx.exe"), "context")
+        full = {"input_tokens": 3, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 697}
+        self.assertEqual(L.probe(Claude({}, result={"usage": full}), "claude-fx.exe"), 700)
 
     def test_error_flag_must_be_present_and_false(self):
-        done = {"type": "result", "subtype": "success", "result": "{}", "usage": {"input_tokens": 100}}
+        done = {"type": "result", "subtype": "success", "result": "{}",
+                "usage": {"input_tokens": 500, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}
         init = {"type": "system", "subtype": "init", "tools": [], "mcp_servers": [], "skills": [], "slash_commands": []}
         self.assertEqual(self.code(L.probe, Claude({}, events=[init, done]), "claude-fx.exe"), "result")           # is_error 칸이 없다
-        self.assertEqual(L.probe(Claude({}, events=[init, {**done, "is_error": False}]), "claude-fx.exe"), 100)
+        self.assertEqual(L.probe(Claude({}, events=[init, {**done, "is_error": False}]), "claude-fx.exe"), 500)
 
     def test_only_built_in_plugins(self):
         builtin = [{"name": "cc-plugin-agents-md", "path": "x"}, "cc-plugin-telemetry", {"name": "sec-default", "source": "sec-default@builtin"}]
-        self.assertEqual(L.probe(Claude({}, plugins=builtin), "claude-fx.exe"), 120)
-        self.assertEqual(L.probe(Claude({}, plugins=[]), "claude-fx.exe"), 120)
+        self.assertEqual(L.probe(Claude({}, plugins=builtin), "claude-fx.exe"), 700)
+        self.assertEqual(L.probe(Claude({}, plugins=[]), "claude-fx.exe"), 700)
         for name, rows in {"밖에서 온 것": builtin + [{"name": "superpowers", "source": "superpowers@claude-plugins-official"}],
                            "이름이 없음": [{"path": "x"}], "목록이 아님": {"a": 1}}.items():
             with self.subTest(name):
@@ -224,7 +232,7 @@ class ShortRunTest(RunCase):
         with mock.patch.dict(R.TH, {"llm_read_min": 300}):
             code, out = self.go()
             self.assertEqual((code, self.doc()["items"], [c.probe for c in self.claude.calls]), (0, [], [True]))
-            self.assertIn("picked=3 ctx=120 asked=0 posts=0 requests=7 kept=0 dropped=0 ov=skip result=pushed code=ok", self.logged())
+            self.assertIn("picked=3 ctx=700 asked=0 posts=0 requests=7 kept=0 dropped=0 ov=skip result=pushed code=ok", self.logged())
             code, out = self.go(git=Tool(**good(status=(0, ""))), net=Net(), now="2026-10-08T21:00:00+09:00")
             self.assertEqual((code, [c.probe for c in self.claude.calls]), (0, [True]))
             self.assertIn("requests=7 result=same code=ok", self.logged())
