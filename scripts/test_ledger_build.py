@@ -927,7 +927,8 @@ class FileTest(World):
     def test_cli(self):
         self.full_world()
         out = os.path.join(self.data, "out")
-        r = subprocess.run([sys.executable, os.path.join(SCRIPTS, "ledger_build.py"), "--data", self.data, "--out", out],
+        # -X utf8: 저장소의 실행 전제 — 부모의 플래그는 자식에게 이어지지 않아, 없으면 한국어 Windows 파이프에서 자식 stdout이 cp949가 된다
+        r = subprocess.run([sys.executable, "-X", "utf8", os.path.join(SCRIPTS, "ledger_build.py"), "--data", self.data, "--out", out],
                            capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("[ledger_build] 2026-11-17 기준", r.stdout)

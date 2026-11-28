@@ -1302,7 +1302,7 @@ def compute(data, errors, today):
 def _atomic_write(path, text):
     tmp = path + ".tmp"
     try:
-        with open(tmp, "w", encoding="utf-8") as f:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:     # 줄바꿈을 바꾸지 않는다 — 어느 운영체제에서 써도 같은 바이트(캐시 = 받은 원문)
             f.write(text)
         os.replace(tmp, path)
     except OSError:
