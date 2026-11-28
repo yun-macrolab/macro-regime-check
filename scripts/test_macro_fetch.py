@@ -371,7 +371,7 @@ class WiringTest(unittest.TestCase):
             self.assertIn(f'"{slot}"', js)
         line = next(l for l in page.splitlines() if "window.MacroCards.render(" in l)
         self.assertRegex(line, r"^\s*try \{ if \(isObj\(mac\) && window\.MacroCards\b")
-        self.assertLess(page.index("window.MacroCards.render("), page.index("  applyView();\n  document.body"))
+        self.assertLess(page.index("window.MacroCards.render("), page.index("\n  } finally {\n"))   # 끝의 화면 전환(finally의 applyView) 앞에서 그린다
         self.assertLess(page.index("const macroJob"), page.index("const [st, pub,"))   # 다른 자료와 함께 받기 시작한다
 
     def test_workflow_fetches_without_failing_the_run(self):

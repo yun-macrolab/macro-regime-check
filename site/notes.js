@@ -374,7 +374,8 @@ window.ReadingNotes = (() => {
     away = false;
     wanted = typeof arg === "string" ? arg : "";
     if (!got.notes && !failed) start(wrap);                     // #notes에 처음 들어올 때 읽는다
-    paint(wrap, back);
+    // 여기서 난 예외가 index.html의 applyView(다른 화면의 전환)를 막지 않게 삼킨다 — evening.js의 setView와 같은 꼴
+    try { paint(wrap, back); } catch (e) { /* 읽기 노트만 비고 나머지 화면은 그대로 돈다 */ }
   }
   return { setView };
 })();

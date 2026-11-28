@@ -118,6 +118,39 @@ class PageTest(unittest.TestCase):
             self.assertIn(f'id="{slot}"', section[:section.index("</section>")], slot)
         self.assertIn(".credit-slot:empty", self.css)                               # 빈 자리는 보이지 않는다
 
+    def test_boot_survives_a_throwing_line(self):
+        # 부팅 흐름(2026-11-28 감사) — 몸통의 한 줄이 던져도 뒤의 참고 카드가 빠지지 않고, 화면 전환과 boot → ready는 반드시 일어난다
+        start = self.page.index("\n(async () => {\n")
+        boot = self.page[start:self.page.index("\n})();\n", start)]
+        self.assertTrue(boot.startswith("\n(async () => {\n"), boot[:40])
+        body = boot[boot.index("  try {\n  const macroJob"):]                         # 몸통 첫 줄부터 try 안
+        self.assertNotIn("  try {\n", boot[:boot.index("  try {\n  const macroJob")])   # 그 앞에 다른 몸통이 없다
+        self.assertEqual(boot.count("\n  } finally {\n"), 1)
+        head, tail = body.split("\n  } finally {\n")
+        self.assertIn("const [st, pub, ch,", head)                                   # 받기 · 그리기는 모두 finally 앞(try 안)
+        self.assertIn("window.KoreaMarket.render(", head)
+        self.assertEqual(tail.strip().splitlines()[-1].strip(), "}")                    # finally가 몸통의 끝
+        self.assertIn("    try { applyView(); } catch (e) {", tail)                   # 화면 전환이 깨져도 아래 줄은 돈다
+        self.assertLess(tail.index("applyView();"), tail.index('document.body.classList.replace("boot", "ready");'))
+        self.assertIn('setTimeout(() => document.body.classList.remove("ready"), 1800);', tail)
+        self.assertNotIn("applyView();", head[head.rindex("window.KoreaMarket.render("):])   # 끝의 전환은 finally에서 한 번만
+        # 큰 그래프는 try 안에서 — 깨지면 큰 그래프만 빠진다
+        line = next(l for l in head.splitlines() if "renderOverview(charts" in l)
+        self.assertRegex(line, r"^\s*try \{ if \(charts\) renderOverview\(charts, isObj\(pub\) \? pub\.value\.date : null\); \}$")
+        after = head[head.index(line) + len(line):].lstrip("\n").splitlines()[0]
+        self.assertRegex(after, r"^\s*catch \(e\) \{ available\.overview = false;")
+        self.assertEqual(head.count("renderOverview("), 1)
+        # 규칙 수는 rules가 없는 공개본에도 멈추지 않는다
+        self.assertIn("(publicData.rules || []).length", self.page)
+        self.assertNotIn("publicData.rules.length", self.page)
+        # 읽기 노트의 화면 전환도 evening.js처럼 예외를 삼킨다 — applyView의 다른 화면 전환을 막지 않게
+        notes = read("site", "notes.js")
+        set_view = notes[notes.index("  function setView(view, arg) {"):notes.index("  return { setView };")]
+        self.assertIn("    try { paint(wrap, back); } catch (e) {", set_view)
+        self.assertNotRegex(set_view, r"(?m)^\s*paint\(wrap, back\);")
+        evening = read("site", "evening.js")
+        self.assertIn("    try { turn(view, arg); } catch (e) {", evening)
+
     def test_ledger_view_is_wired(self):
         # 기록 장부(2026-11-18) — 첫 화면의 '이번 주 달라진 것'과 '기록 장부' 화면. 두 파일을 읽고, 그리기는 try 안에서 한 번,
         # 상자는 처음에 숨어 있고 그 화면에서만 열린다. 화면 키(숫자)는 없고 명령 낱말은 똑같을 때만(AI 투자와 같다)
