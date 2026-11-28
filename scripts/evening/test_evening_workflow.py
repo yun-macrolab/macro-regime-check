@@ -11,8 +11,9 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 PIN = re.compile(r"^[\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
-# data/digest_picks.json(PC가 올리는 AI 요약 층)은 여기 없다: 그 push마다 daily(push — 배포)와 이 워크플로(push — check뿐)가 같은
-# concurrency 그룹에 함께 서는데, 그룹에는 기다리는 실행이 하나만 남는다 — 셋째 실행이 오면 기다리던 배포가 취소될 수 있다(2026-10-09 검토)
+# data/digest_picks.json(PC가 올리는 AI 요약 층)은 여기 없다: 그 push의 검사와 배포는 daily(push)가 한다. 처음 뺀 까닭은 daily와 이
+# 워크플로(push — check뿐)가 같은 concurrency 그룹에 함께 서서 기다리던 배포가 취소될 수 있어서였다(2026-10-09 검토) — 2026-11-29부터
+# 이 워크플로의 push 실행은 따로 그룹(evening-push-check)이다(test_push_checks_queue_apart_from_the_deploying_runs)
 PATHS = ["scripts/evening/**", "site/evening.*", "data/sources.json", "data/calendar.json", ".github/workflows/evening.yml"]
 COLLECT_CRON, WATCH_CRON = "41 8 * * 1-5", "41 13 * * 1-5"
 ON = "vars.EVENING_ENABLED == 'true'"            # 켜는 스위치 — 변수가 없으면 꺼져 있다
@@ -121,10 +122,18 @@ class TriggerTest(WorkflowCase):
             self.assertRegex(condition(self.jobs[name]), r"github\.event_name == '(schedule|workflow_dispatch)'|needs\.collect", name)
         self.assertNotIn("github.event_name == 'push'", "".join(condition(self.jobs[n]) for n in self.jobs))
 
-    def test_same_concurrency_group_as_the_morning(self):
-        want = "\nconcurrency:\n  group: daily\n  cancel-in-progress: false\n"
-        self.assertIn(want, self.text)
-        self.assertIn(want, self.daily)
+    def test_push_checks_queue_apart_from_the_deploying_runs(self):
+        # 예약·수동 실행은 아침과 같은 그룹(daily — 두 워크플로가 동시에 커밋·배포하지 않게). push 실행(check뿐)만 따로 —
+        # 같은 그룹의 기다리는 자리를 차지해 배포를 맡은 daily의 push 실행이 취소된 일이 네 번 있었다(2026-11-29 감사 ci-4)
+        self.assertIn("\nconcurrency:\n  group: daily\n  cancel-in-progress: false\n", self.daily)
+        block = self.text.split("\nconcurrency:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(code(block).strip("\n").split("\n"),
+                         ["  group: ${{ github.event_name == 'push' && 'evening-push-check' || 'daily' }}",
+                          "  cancel-in-progress: false"])
+        self.assertNotIn("cancel-in-progress: true", self.text)
+        # 따로 서는 push 실행은 커밋·배포하지 않는다 — 배포 순서는 daily 그룹 안에서 그대로(test_push_runs_only_the_check와 함께)
+        for name in ("publish", "takedown", "watch", "pages_build", "deploy"):
+            self.assertNotIn("'push'", condition(self.jobs[name]), name)
 
     def test_both_workflows_start_from_the_commit_their_check_saw(self):
         # 예약·수동 실행의 check는 가지의 지금 끝을 받아 그 커밋을 뒤 잡에 넘긴다 — 아침도 저녁과 같게(2026-11-10 점검 shell-06:
@@ -377,6 +386,56 @@ class ShellTest(WorkflowCase):
                                  "scripts/evening/digest_publish.py", "scripts/evening/digest_build.py"})
         for n in names:
             self.assertTrue(os.path.isfile(os.path.join(REPO, *n.split("/"))), n)
+
+
+def steps(job):
+    """잡의 단계 목록 — 단계마다 {칸: 값의 첫 줄}(칸은 '- ' 줄과 여덟 칸 들여쓴 줄만 — run 블록 안의 글자는 칸이 아니다).
+    timeout-minutes는 정수(뒤의 주석은 뗀다). 아침의 test_oil_fetch.job_steps와 같은 읽기."""
+    out = []
+    for line in job.split("\n"):
+        m = re.fullmatch(r"      - ([\w-]+):(?: (.*))?", line)
+        if m:
+            out.append({})
+        else:
+            m = re.fullmatch(r"        ([\w-]+):(?: (.*))?", line)
+        if m and out:
+            value = (m.group(2) or "").strip()
+            if m.group(1) == "timeout-minutes":
+                value = int(re.match(r"\d+", value).group(0))
+            out[-1][m.group(1)] = value
+    return out
+
+
+class TimeoutTest(WorkflowCase):
+    """수집·게시·내리기 잡 — run 단계마다 제한, 잡 제한 = 모든 단계 제한의 합 + 여유 3분 이상 10분 이하(daily.yml update와 같은
+    규칙, 2026-11-29). 제한 없는 단계 하나가 멈추면 잡 제한까지 끌려 그 뒤의 커밋·배포·알림 재료가 다 빠진다."""
+
+    JOBS = ("collect", "publish", "takedown")
+
+    def test_every_run_step_has_a_limit_and_the_job_covers_them(self):
+        for name in self.JOBS:
+            job = jobs(self.text)[name]                   # 주석을 지우지 않은 글 — 잡 제한 줄의 주석까지 본다
+            with self.subTest(job=name):
+                limit = int(re.search(r"^    timeout-minutes: (\d+)", job, re.M).group(1))
+                ss = steps(job)
+                self.assertEqual([s.get("id") or s.get("name") for s in ss if "run" in s and "timeout-minutes" not in s], [])
+                total = sum(s.get("timeout-minutes", 0) for s in ss)
+                self.assertTrue(3 <= limit - total <= 10, (limit, total))
+
+    def test_existing_limits_stay(self):
+        (run,) = [s for s in steps(jobs(self.text)["collect"]) if s.get("id") == "run"]
+        self.assertEqual(run["timeout-minutes"], 15)                             # 수집 상한(30요청·6분)보다 넉넉히 — 그대로
+        self.assertRegex(jobs(self.text)["collect"], r"(?m)^    timeout-minutes: 20\n")
+
+    def test_bot_commits_drop_a_stalled_git_transfer(self):
+        for name in ("publish", "takedown"):
+            job = jobs(self.text)[name]
+            start = job.index("        id: commit\n")
+            env = job[start:job.index("        run: |", start)]
+            self.assertIn('GIT_HTTP_LOW_SPEED_LIMIT: "1000"', env, name)        # 초당 1000바이트를 밑도는 전송이
+            self.assertIn('GIT_HTTP_LOW_SPEED_TIME: "30"', env, name)           # 30초 이어지면 git이 끊는다
+            (commit,) = [s for s in steps(job) if s.get("id") == "commit"]
+            self.assertEqual(commit["timeout-minutes"], 3, name)
 
 
 class LayoutTest(WorkflowCase):

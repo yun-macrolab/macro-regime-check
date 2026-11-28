@@ -484,6 +484,16 @@ class OldShapeTest(Screen):
         for bad in ("undefined", "NaN", "[object", "null", "그리지 못했습니다"):
             self.assertNotIn(bad, frame["text"])
 
+
+# ---------- 그려 보기: 이미 나간 판(실자료) ----------
+# 봇이 저녁마다 다시 쓰는 data/digest.json · data/digest/ · digest_index.json을 읽는다 — CI 문(check)에서는 건너뛰고 publish의 봇 커밋
+# 뒤에 돈다(2026-11-29 관문 격리, scripts/test_gate_isolation.py가 본다). 전엔 OldShapeTest 안에 있어 봇 커밋 하나가 다음 실행의 문을
+# 막을 수 있었다
+
+
+@unittest.skipIf(os.environ.get("MRC_SKIP_REAL_DATA") == "1", "실자료 테스트 — CI 문(check)에서는 건너뛰고 봇 커밋 뒤에 돈다(공개를 막지 않고, 실패하면 메일)")
+@unittest.skipUnless(NODE, "node가 없다")
+class PublishedTest(Screen):
     def test_published_editions_draw_with_the_screen_as_it_is_now(self):
         data = os.path.join(REPO, "data")
         names = ["digest.json", *sorted("digest/" + os.path.basename(p) for p in glob.glob(os.path.join(data, "digest", "*.json")))]

@@ -2296,15 +2296,13 @@ class StaticTest(unittest.TestCase):
         self.assertLess(wf.index("id: fedbs"), wf.index("git add data"))
         self.assertNotIn("fedbs", wf[wf.index("\n  alert:"):])                           # 실패해도 알림을 띄우지 않는다
         self.assertIn("node --test scripts/test_fedbs_render.cjs", wf[wf.index("\n  check:"):wf.index("\n  update:")])
-        # 갱신 잡의 상한 주석 — 참고 단계 제한의 합(2분짜리 단계 수 × 2 + 한국 4)
-        m = re.search(r"timeout-minutes: (\d+) +# 참고 자료 단계 제한의 합\((.*?) = (\d+)분\)", wf)
-        self.assertIsNotNone(m)
-        parts = [int(x) for x in re.findall(r"(\d+)(?= \+| =|$)", m.group(2))]
-        self.assertEqual(sum(parts), int(m.group(3)))
-        upd = wf[wf.index("\n  update:"):wf.index("\n  deploy:")]
-        steps = re.findall(r"^ {8}timeout-minutes: (\d+)", upd, flags=re.M)          # 단계(들여쓰기 8칸)만 — 잡의 상한은 빼고
-        self.assertEqual(sum(int(x) for x in steps), int(m.group(3)))                  # 주석의 합 = 실제 단계 제한의 합
-        self.assertLess(int(m.group(3)), int(m.group(1)))
+        # 갱신 잡의 제한이 이 단계의 2분까지 덮는다 — 모든 단계 제한의 합 + 여유(규칙은 test_oil_fetch의 job_timeout_budget 하나)
+        import test_oil_fetch as TO
+        upd = TO.workflow_jobs(wf)["update"]
+        self.assertEqual([s["timeout-minutes"] for s in TO.job_steps(upd) if s.get("id") == "fedbs"], [2])
+        limit, total, missing = TO.job_timeout_budget(upd)
+        self.assertEqual(missing, [])
+        self.assertTrue(TO.JOB_SLACK[0] <= limit - total <= TO.JOB_SLACK[1], (limit, total))
 
     def test_readme_counts_and_section(self):
         readme = self.read("README.md")

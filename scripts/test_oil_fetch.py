@@ -836,6 +836,51 @@ class MainTest(unittest.TestCase):
             self.assertIsNone(nested.search(t), t)
 
 
+# ---------- 워크플로 단계 읽기(YAML 라이브러리 없이 들여쓰기로 — evening의 test_evening_workflow.jobs와 같은 방식) ----------
+
+JOB_SLACK = (3, 10)        # 잡 제한 − 모든 단계 제한의 합: 액션 단계(checkout · setup-python)와 잡 준비·정리 몫 3분 이상, 10분 이하
+
+
+def workflow_jobs(text):
+    """{잡 이름: 그 잡의 글} — jobs: 아래 두 칸 들여쓴 이름으로 가른다."""
+    out, name = {}, None
+    for line in text.split("\njobs:\n", 1)[1].split("\n"):
+        m = re.fullmatch(r"  ([a-z_]+):", line)
+        if m:
+            name = m.group(1)
+            out[name] = []
+        elif name:
+            out[name].append(line)
+    return {k: "\n".join(v) for k, v in out.items()}
+
+
+def job_steps(job):
+    """잡의 단계 목록 — 단계마다 {칸: 값의 첫 줄}(칸은 '- ' 줄과 여덟 칸 들여쓴 줄만 — run 블록 안의 글자는 칸이 아니다).
+    timeout-minutes는 정수(뒤의 주석은 뗀다)."""
+    steps = []
+    for line in job.split("\n"):
+        m = re.fullmatch(r"      - ([\w-]+):(?: (.*))?", line)
+        if m:
+            steps.append({})
+        else:
+            m = re.fullmatch(r"        ([\w-]+):(?: (.*))?", line)
+        if m and steps:
+            value = (m.group(2) or "").strip()
+            if m.group(1) == "timeout-minutes":
+                value = int(re.match(r"\d+", value).group(0))
+            steps[-1][m.group(1)] = value
+    return steps
+
+
+def job_timeout_budget(job):
+    """(잡 제한, 모든 단계 제한의 합, 제한 없는 run 단계의 id·이름 목록)."""
+    limit = int(re.search(r"^    timeout-minutes: (\d+)", job, re.M).group(1))
+    steps = job_steps(job)
+    total = sum(s.get("timeout-minutes", 0) for s in steps)
+    missing = [s.get("id") or s.get("name") for s in steps if "run" in s and "timeout-minutes" not in s]
+    return limit, total, missing
+
+
 class StaticTest(unittest.TestCase):
     def read(self, *parts):
         with open(os.path.join(REPO, *parts), encoding="utf-8") as f:
@@ -853,14 +898,30 @@ class StaticTest(unittest.TestCase):
         self.assertIn("node --test scripts/test_oil_render.cjs", wf[wf.index("\n  check:"):wf.index("\n  update:")])
 
     def test_job_timeout_covers_the_step_limits(self):
-        wf = self.read(".github", "workflows", "daily.yml")
-        job = wf[wf.index("\n  update:"):wf.index("\n  deploy:")]
-        m = re.search(r"timeout-minutes: (\d+) +# 참고 자료 단계 제한의 합\(([^)]*?) = (\d+)분\)", job)
-        total, named, summed = int(m.group(1)), [int(x) for x in re.findall(r"\d+", m.group(2))], int(m.group(3))
-        steps = [int(m) for m in re.findall(r"continue-on-error: true\n\s+timeout-minutes: (\d+)", job)]
-        self.assertEqual(sorted(named), sorted(steps))                             # 주석의 항목 = 실제 단계 제한
-        self.assertEqual(sum(steps), summed)
-        self.assertGreaterEqual(total - sum(steps), 5)                             # 수집·생성 몫이 남는다
+        """update 잡: run 단계마다 제한이 있고, 잡 제한 = 모든 단계 제한의 합 + 여유 3분 이상 10분 이하(2026-11-29 — 전엔 주석의
+        합산 이력과 continue-on-error 단계만 셌다. 제한 없는 단계 하나가 멈추면 잡 제한까지 끌려 상태·커밋·배포가 다 빠졌다)."""
+        job = workflow_jobs(self.read(".github", "workflows", "daily.yml"))["update"]
+        limit, total, missing = job_timeout_budget(job)
+        self.assertEqual(missing, [])                                              # 제한 없는 run 단계가 없다
+        self.assertGreaterEqual(limit - total, JOB_SLACK[0])                       # 액션 단계·잡 준비 몫이 남는다
+        self.assertLessEqual(limit - total, JOB_SLACK[1])                          # 너무 크게 두지 않는다
+        self.assertRegex(job, r"\n    timeout-minutes: \d+ +# 모든 단계 제한의 합 \+ 여유 3분 이상 10분 이하\(")   # 합산 이력 없이 규칙만
+        steps = {s.get("id") or s.get("name"): s for s in job_steps(job)}
+        want = {"fetch": 3, "render": 2, "charts": 2, "status": 1, "공개 전 검사(새 산출물 포함)": 5, "commit": 3}
+        self.assertEqual({k: steps[k]["timeout-minutes"] for k in want}, want)
+        start = job.index("        id: commit\n")
+        commit = job[start:job.index("        run: |", start)]
+        self.assertIn('GIT_HTTP_LOW_SPEED_LIMIT: "1000"', commit)                 # 멈춘 git 전송은 30초 만에 끊는다
+        self.assertIn('GIT_HTTP_LOW_SPEED_TIME: "30"', commit)
+
+    def test_step_reader(self):
+        job = ("    timeout-minutes: 9   # 주석\n    steps:\n      - uses: actions/checkout@x # v1\n        with:\n          ref: a\n"
+               "      # 주석 줄\n      - name: 하나\n        id: one\n        continue-on-error: true\n        timeout-minutes: 2\n"
+               "        run: |\n          echo 'timeout-minutes: 99'\n      - name: 둘\n        timeout-minutes: 3         # 까닭\n"
+               "        run: python x.py\n      - id: three\n        run: python y.py\n")
+        self.assertEqual([s.get("id") or s.get("name") or s.get("uses") for s in job_steps(job)],
+                         ["actions/checkout@x # v1", "one", "둘", "three"])
+        self.assertEqual(job_timeout_budget(job), (9, 5, ["three"]))              # run 블록 안의 글자는 세지 않는다
 
     def test_readme_counts(self):
         readme = self.read("README.md")

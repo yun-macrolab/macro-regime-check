@@ -1045,8 +1045,12 @@ class StaticTest(unittest.TestCase):
         step = wf[wf.index("id: ai_invest"):]
         self.assertIn("continue-on-error: true", step[:200])
         self.assertIn("timeout-minutes: 2", step[:200])
-        job = wf[wf.index("\n  update:"):wf.index("\n  deploy:")]
-        self.assertIn("timeout-minutes: 43", job[:300])                          # 참고 단계 제한의 합이 일을 넘기지 않게(2026-11-15 국채–OIS 단계로 30에서, 2026-11-18 판단 격자 단계로 32에서 34, 2026-11-19 판단 연표 단계로 36, 같은 날 재무부 TIC 단계로 38, 2026-11-28 실자료 테스트(경고만) 단계와 달러·성장 단계로 42, 2026-11-29 참고 카드 상태 점검 단계로 43)
+        import test_oil_fetch as TO
+        job = TO.workflow_jobs(wf)["update"]
+        self.assertIn("timeout-minutes: 62", job[:300])                          # 모든 단계 제한의 합(59분) + 여유 3분 — 단계를 더하면 함께 늘린다(규칙: test_oil_fetch.job_timeout_budget)
+        limit, total, missing = TO.job_timeout_budget(job)
+        self.assertEqual(missing, [])
+        self.assertGreaterEqual(limit - total, TO.JOB_SLACK[0])                  # 이 단계의 2분까지 덮고 여유 3분 이상
         self.assertIn("python scripts/ai_invest_fetch.py", step[:300])
         self.assertLess(wf.index("id: ai_invest"), wf.index("공개 전 검사(새 산출물 포함)"))
         self.assertLess(wf.index("id: ai_invest"), wf.index("git add data"))

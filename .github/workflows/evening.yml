@@ -9,10 +9,11 @@
 #   check     모든 실행에서 먼저. 공개 전 검사(check_blind)와 저녁 테스트가 통과해야 뒤로 간다. 저녁 테스트는 여기서만 돈다
 #             (scripts/evening/에는 __init__.py가 없어 아침의 "discover -s scripts"가 줍지 않는다 — 저녁 코드가 아침 갱신을 막지 않게).
 #             예약·수동 실행은 가지의 '지금' 끝을 받아 그 커밋을 뒤 잡들에 넘긴다(같은 그룹의 앞 실행을 기다린 사이 main이 움직였을 수 있다).
-#             저장소의 data/를 읽는 실자료 테스트(test_digest_more.PublishedTest · test_digest_picks.PublishedFileTest)는 여기서 건너뛴다
+#             저장소의 data/를 읽는 실자료 테스트(test_digest_more.PublishedTest · test_digest_picks.PublishedFileTest ·
+#             test_evening_site_more.PublishedTest)는 여기서 건너뛴다
 #             (잡 환경 MRC_SKIP_REAL_DATA=1 — 개수는 그대로, 'skipped'로 센다). 봇의 판 커밋 하나가 다음 예약 수집·감시의 문을 막지 않게
-#             (2026-10-09 예약 2건이 PublishedTest에서 멈췄다). 같은 테스트는 publish의 봇 커밋 뒤에 돈다(공개를 막지 않고 실패하면 메일). 로컬·PC 훅은 변수가
-#             없으니 지금처럼 돈다.
+#             (2026-10-09 예약 2건이 PublishedTest에서 멈췄다). 같은 테스트는 publish의 봇 커밋 뒤에 돈다(공개를 막지 않고 실패하면 메일).
+#             빠진 것이 없는지는 scripts/test_gate_isolation.py가 본다(2026-11-29). 로컬·PC 훅은 변수가 없으니 지금처럼 돈다.
 #             17:41 예약 수집만: 오늘 판이 이미 main에 있으면(data/digest_status.json의 edition이 지금의 판 날짜(digest_schema.edition_date —
 #             KST, 6시간 당김)이고 published가 true이며 사유가 ok·empty_streak) 수집·게시를 건너뛰고 ::notice::만 남긴다(PC의 수동 실행이 먼저
 #             낸 판을 몇 시간 늦은 예약 실행이 다시 읽지 않게). 수동 실행은 건너뛰지 않는다. 수집 부족(short)·내림(withdrawn)·판 없음이거나
@@ -31,6 +32,9 @@
 #             push가 밀리면(non-fast-forward) 5초 쉬고 한 번만 다시 rebase·push한다(내리기도 같다). rebase로 main의 새 커밋을 받은 때는
 #             (처음·재시도 모두) push 전에 최종 트리로 공개 전 검사를 다시 돌고, 걸리면 push하지 않는다(내리기도 같다).
 #             봇 커밋 뒤에 실자료 테스트를 돈다 — 실패해도 커밋·배포는 그대로이고(이미 나간 뒤), alert가 실행을 실패로 끝내 메일을 받는다.
+#             collect · publish · takedown은 run 단계마다 제한(timeout-minutes)을 두고, 잡 제한 = 모든 단계 제한의 합 + 여유 3분 이상
+#             10분 이하다(daily.yml의 update와 같은 규칙 — scripts/evening/test_evening_workflow.py가 본다, 2026-11-29). 봇 커밋의 git 전송은
+#             30초 동안 초당 1000바이트를 밑돌면 끊는다(GIT_HTTP_LOW_SPEED_LIMIT·TIME).
 #   takedown  수동 실행에서 takedown을 켰을 때만. 수집하지 않고 저녁 자료를 빈 판으로 바꿔 커밋한다(지난 판 파일·목차도 지운다).
 #             저녁 테스트에 기대지 않는다(check가 그 단계를 건너뛴다) — 테스트가 깨진 날에도 내릴 수 있게. 공개 전 검사는 거친다.
 #             빈 판조차 못 만드는 날(저녁 코드가 깨진 날)에는 저녁판 파일을 지운다 — 화면은 '판 없음'을 보여 준다.
@@ -53,10 +57,15 @@
 #             MAIL_AT: 채권 그룹 채널 정확히 4판(평일 4판 — 주말을 끼면 달력 6일까지) · 어느 채널이든 정확히 10판(약 2주) · title·rewind가 정확히 5판). 정확히 같을
 #             때만이라 그다음 판부터는 다시 경고만이다 — 매일 같은 메일이 오지 않는다.
 #
-# 아침(daily.yml)과 같은 concurrency 그룹을 쓴다 — 두 워크플로가 동시에 커밋·배포하지 않게. 같은 그룹에서 기다리는 실행은 하나뿐이라
-# 새 실행이 오면 먼저 기다리던 실행이 취소될 수 있다. 그 빈자리와, 기다리던 push 실행이 main의 끝을 받지 못해 옛 커밋을 그대로
-# 배포해 저녁판이 사라지는 경우를 22:41 감시가 잡는다(끝을 받으면 그 실행은 배포를 건너뛴다 — daily.yml의 pages_build).
-# (그룹을 워크플로별로 나누는 안은 2026-11-28 W01에서 설계만 했다 — 나누면 두 워크플로의 배포 순서가 풀려, 먼저 검사한 옛 커밋이
+# 예약·수동 실행은 아침(daily.yml)과 같은 concurrency 그룹(daily)을 쓴다 — 두 워크플로가 동시에 커밋·배포하지 않게. 한 그룹에는 도는
+# 실행 하나와 기다리는 실행 하나만 서고, 새 실행이 오면 먼저 기다리던 실행이 취소된다. 그 빈자리와, 기다리던 daily의 push 실행이 main의
+# 끝을 받지 못해 옛 커밋을 그대로 배포해 저녁판이 사라지는 경우를 22:41 감시가 잡는다(끝을 받으면 그 실행은 배포를 건너뛴다 —
+# daily.yml의 pages_build).
+# push 실행만 따로 그룹(evening-push-check)에 선다(2026-11-29 감사 ci-4). 저녁의 push 실행은 check만 하고 커밋·배포하지 않는데 같은
+# 그룹의 기다리는 자리를 차지해, 같은 push로 함께 선 daily의 push 실행(배포를 맡은 쪽)이 취소된 일이 네 번 있었다(모두 뒤의 수동
+# 실행이 구제). 따로 서도 배포 순서는 그대로다 — 커밋·배포하는 실행(예약 수집·게시 · 감시 · 수동 · 내리기)은 모두 daily 그룹에 남는다.
+# push 검사끼리는 새 push가 기다리던 옛 push의 검사를 취소할 수 있다(새 커밋의 검사가 그 변경을 함께 본다).
+# (예약 실행까지 워크플로별로 나누는 안은 2026-11-28 W01에서 설계만 했다 — 나누면 두 워크플로의 배포 순서가 풀려, 먼저 검사한 옛 커밋이
 # 나중에 배포돼 새 판을 덮을 수 있다. 배포 잡 안에서 main의 끝을 다시 보는 단계가 함께 들어가야 한다.)
 # 액션은 커밋 SHA로 고정한다(태그가 옮겨져도 코드가 바뀌지 않게). 올릴 때는 SHA와 주석의 버전을 함께 바꾼다.
 # 셸에 넣는 값은 env로 넘긴다 — run 안에는 Actions 표현식(달러 + 겹중괄호)을 쓰지 않는다.
@@ -71,8 +80,8 @@ on:
       - "site/evening.*"
       - "data/sources.json"
       - "data/calendar.json"
-      # data/digest_picks.json(PC가 올리는 AI 요약 층)은 넣지 않는다 — 그 push의 검사와 배포는 daily.yml의 push 실행이 한다.
-      # 여기에도 걸면 같은 concurrency 그룹에 실행이 둘 서고, 기다리던 배포가 뒤따른 실행에 밀려 취소될 수 있다
+      # data/digest_picks.json(PC가 올리는 AI 요약 층)은 넣지 않는다 — 그 push의 검사와 배포는 daily.yml의 push 실행이 한다(처음 뺀
+      # 까닭은 같은 concurrency 그룹에 실행이 둘 서 기다리던 배포가 취소될 수 있어서였다 — 2026-11-29부터 저녁의 push 실행은 따로 그룹)
       - ".github/workflows/evening.yml"
   schedule:
     - cron: "41 8 * * 1-5"    # UTC 월~금 08:41 = KST 17:41 수집(국내 마감 뒤). 수십 분~몇 시간 늦을 수 있다
@@ -88,7 +97,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: daily
+  # push 실행(check뿐)은 따로 — 배포를 맡은 daily의 push 실행을 같은 그룹에서 밀어내지 않게(머리말). 그 밖은 아침과 같은 daily
+  group: ${{ github.event_name == 'push' && 'evening-push-check' || 'daily' }}
   cancel-in-progress: false
 
 jobs:
@@ -202,6 +212,7 @@ jobs:
         id: why
         if: always() && steps.run.outcome != 'skipped'
         continue-on-error: true
+        timeout-minutes: 1
         run: >-
           python scripts/evening/evening_run.py why
           --status _evening/digest_status.json --previous data/digest_status.json --data data --github-output "$GITHUB_OUTPUT"
@@ -225,7 +236,7 @@ jobs:
       needs.collect.outputs.publish == 'true' && github.ref == 'refs/heads/main' &&
       vars.EVENING_ENABLED == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 17        # 모든 단계 제한의 합 + 여유 3분 이상 10분 이하(머리말 publish)
     permissions:
       contents: write   # 봇이 data/의 저녁판 파일을 커밋한다
     outputs:
@@ -245,14 +256,18 @@ jobs:
           name: evening-public
           path: _evening
       - name: 다시 검사(원문 없이)
+        timeout-minutes: 2
         run: python scripts/evening/digest_check.py --public _evening --strict --sources data/sources.json
       - name: 저녁판 파일만 data/로
+        timeout-minutes: 1
         run: |
           python scripts/evening/digest_publish.py --from _evening --data data
           rm -r _evening
       - name: notes 받기
+        timeout-minutes: 1
         run: git fetch --quiet origin '+refs/notes/*:refs/notes/*'
       - name: 공개 전 검사(새 산출물 포함)
+        timeout-minutes: 5
         env:
           BLIND_PATTERNS: ${{ secrets.BLIND_PATTERNS }}
         run: python scripts/check_blind.py
@@ -260,6 +275,9 @@ jobs:
         id: commit
         env:
           BLIND_PATTERNS: ${{ secrets.BLIND_PATTERNS }}   # rebase 뒤 공개 전 검사용 — 앞 '공개 전 검사(새 산출물 포함)'와 같은 값
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"                # 초당 1000바이트를 밑도는 전송이
+          GIT_HTTP_LOW_SPEED_TIME: "30"                   # 30초 이어지면 git이 끊는다
+        timeout-minutes: 3         # pull·push 두 번과 rebase 뒤 공개 전 검사 두 번까지 — 멈춘 git 전송은 30초 만에 끊는다(머리말 publish)
         run: |
           # rebase로 main의 새 커밋을 받았으면(HEAD가 바뀜) push 전에 최종 트리로 공개 전 검사를 다시 돈다 — 걸리면 push하지 않고
           # 단계가 실패한다(bash -e). 새 커밋이 없으면(HEAD 그대로) 위 공개 전 검사가 본 트리 그대로라 다시 돌지 않는다
@@ -303,7 +321,7 @@ jobs:
         timeout-minutes: 2
         working-directory: scripts/evening
         run: |
-          if ! python -m unittest test_digest_more.PublishedTest test_digest_picks.PublishedFileTest; then
+          if ! python -m unittest test_digest_more.PublishedTest test_digest_picks.PublishedFileTest test_evening_site_more.PublishedTest; then
             echo "::warning::실자료 테스트 실패(커밋·배포는 그대로 — alert가 실행을 실패로 끝낸다) — 새 data/가 테스트의 기대와 어긋난다. 테스트의 기대가 낡았는지 먼저 본다(check는 이 테스트를 건너뛴다)"
             exit 1
           fi
@@ -312,7 +330,7 @@ jobs:
     needs: check
     if: github.event_name == 'workflow_dispatch' && inputs.takedown == true && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 14        # 모든 단계 제한의 합 + 여유 3분 이상 10분 이하(머리말 publish)
     permissions:
       contents: write   # 봇이 빈 판을 커밋한다
     outputs:
@@ -332,16 +350,20 @@ jobs:
         id: blank
         continue-on-error: true
         run: python scripts/evening/digest_build.py --blank --out data --data data
+        timeout-minutes: 1
       # 저녁 코드가 깨져 빈 판조차 못 만드는 날에도 내려가야 한다 — 그때는 저녁판 파일을 지운다(화면은 '판 없음'을 보여 준다)
       - name: 빈 판을 못 만들면 저녁판 파일을 지운다
         if: steps.blank.outcome == 'failure'
+        timeout-minutes: 1
         run: |
           echo "::warning::빈 판을 만들지 못해 저녁판 파일을 지웠다 — scripts/evening/digest_build.py --blank 확인"
           rm -f data/digest.json data/digest_index.json data/digest_state.json data/digest_status.json data/digest_picks.json
           rm -rf data/digest
       - name: notes 받기
+        timeout-minutes: 1
         run: git fetch --quiet origin '+refs/notes/*:refs/notes/*'
       - name: 공개 전 검사(새 산출물 포함)
+        timeout-minutes: 5
         env:
           BLIND_PATTERNS: ${{ secrets.BLIND_PATTERNS }}
         run: python scripts/check_blind.py
@@ -349,6 +371,9 @@ jobs:
         id: commit
         env:
           BLIND_PATTERNS: ${{ secrets.BLIND_PATTERNS }}   # rebase 뒤 공개 전 검사용 — 앞 '공개 전 검사(새 산출물 포함)'와 같은 값
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"                # 초당 1000바이트를 밑도는 전송이
+          GIT_HTTP_LOW_SPEED_TIME: "30"                   # 30초 이어지면 git이 끊는다
+        timeout-minutes: 3         # pull·push 두 번과 rebase 뒤 공개 전 검사 두 번까지 — 멈춘 git 전송은 30초 만에 끊는다(머리말 publish)
         run: |
           # rebase로 main의 새 커밋을 받았으면(HEAD가 바뀜) push 전에 최종 트리로 공개 전 검사를 다시 돈다 — 걸리면 push하지 않고
           # 단계가 실패한다(bash -e). 새 커밋이 없으면(HEAD 그대로) 위 공개 전 검사가 본 트리 그대로라 다시 돌지 않는다
@@ -520,7 +545,7 @@ jobs:
             bad "오래 안 읽힌 채널이 문턱에 처음 닿았다(채널:코드:판 수 — 채권 그룹 4판 · 어느 채널이든 10판 · 제목 바뀜·글 번호 거꾸로 5판, 이 판에 한 번만 메일): $MAIL — $out. title이면 collect 로그의 title_sha= 값을 data/sources.json에 옮기고, rewind면 한 판 동안 목록에서 뺐다가 되돌리고, 미리보기가 꺼졌으면 목록에서 뺀다. 그다음 판부터는 다시 경고만 남는다"
           fi
           if [ "$REALDATA" = "failure" ]; then
-            bad "봇 커밋 뒤 실자료 테스트 실패(test_digest_more.PublishedTest · test_digest_picks.PublishedFileTest) — 판은 이미 나갔고 공개는 그대로다. 테스트의 기대가 낡았는지 먼저 확인한다(2026-11-20 아침 쪽 사례는 테스트 오탐이었다). 새 data/가 정말 틀렸으면 그 판을 만든 코드를 고친다. 로그는 publish 잡의 실자료 테스트 단계"
+            bad "봇 커밋 뒤 실자료 테스트 실패(test_digest_more.PublishedTest · test_digest_picks.PublishedFileTest · test_evening_site_more.PublishedTest) — 판은 이미 나갔고 공개는 그대로다. 테스트의 기대가 낡았는지 먼저 확인한다(2026-11-20 아침 쪽 사례는 테스트 오탐이었다). 새 data/가 정말 틀렸으면 그 판을 만든 코드를 고친다. 로그는 publish 잡의 실자료 테스트 단계"
           fi
           if [ -n "$STALE" ]; then
             note "이어서 안 읽힌 채널(채널:판 수, 3판 이상 — digest_rules.py fail_streak_alert): $STALE — code는 data/digest_status.json. 미리보기가 꺼졌으면 목록에서 빼고, 제목이 바뀌었으면 title_sha=를 옮긴다"

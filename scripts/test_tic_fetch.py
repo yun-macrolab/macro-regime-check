@@ -982,6 +982,12 @@ class TextTest(unittest.TestCase):
                 self.assertTrue(all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", p[0]) and p[0] == tf.month_end(p[0][:7])
                                     for p in line["points"]))
 
+
+# ── 저장소의 실제 자료 ─────────────────────────────────────────────────────────────────────────────────────────
+# 봇이 아침마다 다시 쓰는 data/tic.json을 읽는다 — CI 문(check)에서는 건너뛰고 update의 봇 커밋 뒤에 돈다(2026-11-29 관문 격리,
+# scripts/test_gate_isolation.py가 본다). 전엔 TextTest 안에 있어 봇 커밋 하나가 다음 실행의 문을 막을 수 있었다
+@unittest.skipIf(os.environ.get("MRC_SKIP_REAL_DATA") == "1", "실자료 테스트 — CI 문(check)에서는 건너뛰고 봇 커밋 뒤에 돈다(공개를 막지 않고, 실패하면 메일)")
+class RealDataTest(unittest.TestCase):
     def test_the_committed_file_re_presents_identically(self):
         """저장소의 data/tic.json(실자료)을 직전 파일로 두고 두 파일을 다 못 받았다고 하면 같은 숫자·그래프가 다시 나온다 —
         원표(table)와 그래프 점만으로 화면의 모든 숫자를 다시 만들 수 있다."""

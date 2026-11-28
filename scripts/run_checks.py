@@ -64,8 +64,11 @@ BOTH = ("README.md",)
 # CI 명령과 같은 것 — test_run_checks.py가 워크플로 원문에 이 글자가 그대로 있는지 대조한다
 MORNING_UNIT = ("-m", "unittest", "discover", "-s", "scripts")
 EVENING_UNIT = ("-m", "unittest", "discover", "-s", "scripts/evening")
-REALDATA = {MORNING: ("scripts", ("test_ledger_build.RealDataTest", "test_timeline_build.RealDataTest")),
-            EVENING: ("scripts/evening", ("test_digest_more.PublishedTest", "test_digest_picks.PublishedFileTest"))}
+# 관문에서 뺀(MRC_SKIP_REAL_DATA skip 장식) 클래스 전부 — test_gate_isolation.py가 장식 붙은 클래스와 이 목록·워크플로를 대조한다
+REALDATA = {MORNING: ("scripts", ("test_ledger_build.RealDataTest", "test_timeline_build.RealDataTest",
+                                  "test_tic_fetch.RealDataTest")),
+            EVENING: ("scripts/evening", ("test_digest_more.PublishedTest", "test_digest_picks.PublishedFileTest",
+                                          "test_evening_site_more.PublishedTest"))}
 
 PASS, FAIL, UNABLE, WARN, SKIPPED = "통과", "실패", "검사 불가", "경고", "건너뜀"
 
