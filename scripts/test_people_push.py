@@ -191,9 +191,15 @@ class ContractTest(unittest.TestCase):
 
     def test_same_git_patterns_as_the_evening_publisher(self):
         PP = P._picks()                                                       # 게시기가 sync에 쓰는 저녁판 게시기 그대로
-        self.assertEqual((P.PUSH, P.STATUS, P.GIT_S, P.CHECK_S), (PP.PUSH, PP.STATUS, PP.GIT_S, PP.CHECK_S))
+        # 셋째 게시기(fi_weekly)는 test_fi_weekly가 같은 묶음을 저녁판 게시기와 견준다(그 모듈은 그 테스트만 싣는다) — 셋이 같은 값
+        self.assertEqual((P.PUSH, P.STATUS, P.GIT_S, P.CHECK_S, P.PUSH_S), (PP.PUSH, PP.STATUS, PP.GIT_S, PP.CHECK_S, PP.PUSH_S))
         self.assertNotEqual(P.PATH, PP.PATH)
         self.assertEqual([x.replace(P.PATH, "") for x in P.CHANGED + P.STAGED], [x.replace(PP.PATH, "") for x in PP.CHANGED + PP.STAGED])
+
+    def test_push_limit_leaves_room_for_the_hook(self):
+        """push의 제한 — pre-push 훅이 공개 전 검사(전체 기록)를 다시 하므로 CHECK_S에 훅의 나머지 몫을 더한 것. 다른 git 명령보다 길다."""
+        self.assertGreaterEqual(P.PUSH_S, P.CHECK_S + 30)
+        self.assertGreater(P.PUSH_S, P.GIT_S)
 
     def test_module_loads_without_the_evening_code(self):
         """비공개 쪽 짝 테스트는 상수만 본다 — 이 모듈을 싣는 것만으로 저녁판 코드가 실리지 않는다."""
@@ -566,6 +572,16 @@ class MovedMainTest(Case):
         self.assertEqual(self.raw(), P.dump(self.public()))
         self.assertEqual(git.count("blind"), 1)
 
+    def test_both_pushes_are_timed(self):
+        """거절된 첫 push와 새 main 위의 둘째 push — 둘 다 재서 로그의 push_s는 합이 된다. 둘 다 PUSH_S로 부른다."""
+        ticks = iter(range(100))
+        git, spent = self.moved(), []
+        self.assertEqual(P.publish(self.repo, self.public(), set(KEYS), TODAY, run=git, spent=spent, clock=lambda: next(ticks)), "pushed")
+        self.assertEqual(spent, [1, 1])
+        self.assertEqual(P.push_facts(spent), {"push_s": 2})
+        self.assertEqual(P.push_facts([]), {})
+        self.assertEqual([kw["timeout"] for c, kw in zip(git.calls, git.kw) if name_of(c) == "push"], [P.PUSH_S, P.PUSH_S])
+
     def test_a_person_dropped_from_the_new_roster_stops(self):
         git = self.moved(roster=("warsh", "hammack"))
         self.stops("moved", self.go, git)
@@ -624,8 +640,29 @@ class MainTest(Case):
         self.assertEqual(git.names()[:4], ["status", "status", "fetch", "checkout"])
         self.assertEqual(git.count("push"), 1)
         lines = self.logged()
-        self.assertEqual(lines, ["2026-11-04T17:50:00+09:00 [people_push] run code=ok result=pushed asof=2026-11-04 remarks=3 held=2 people=3"])
+        self.assertEqual(lines, ["2026-11-04T17:50:00+09:00 [people_push] run code=ok result=pushed asof=2026-11-04 remarks=3 held=2 people=3 push_s=0"])
         self.assertIn(lines[0], self.out)
+
+    def test_push_time_is_logged_in_whole_seconds(self):
+        """push만 PUSH_S로 부르고(나머지 git은 GIT_S), 걸린 초를 줄 끝의 push_s에 — 다시 한 것까지 합한다. push하지 않은 실행에는 없다."""
+        self.put_source(source())
+        t = [0.0]
+        git = self.flow()
+        inner = git.__call__
+
+        def slow(cmd, **kw):                                                  # push 한 번에 64.6초
+            if name_of(cmd) == "push":
+                t[0] += 64.6
+            return inner(cmd, **kw)
+        self.assertEqual(P.main(["--repo-dir", self.repo, "--source", self.src, "--log", self.log], run=slow, python="py",
+                                today=TODAY, now=lambda: datetime.datetime(2026, 11, 4, 17, 50), clock=lambda: t[0]), 0)
+        self.assertTrue(self.logged()[-1].endswith(" people=3 push_s=65"))
+        limits = {name_of(c): kw["timeout"] for c, kw in zip(git.calls, git.kw)}
+        self.assertEqual(limits["push"], P.PUSH_S)
+        self.assertEqual({v for k, v in limits.items() if k not in ("push", "blind")}, {P.GIT_S})
+        self.assertEqual(limits["blind"], P.CHECK_S)
+        self.main(Tool(status=(0, "")))                                       # 같은 날 — push 없음
+        self.assertNotIn("push_s", self.logged()[-1])
 
     def test_same_run(self):
         self.put_source(source())
@@ -659,7 +696,7 @@ class MainTest(Case):
                 self.assertEqual(self.main(git), 2)
                 self.assertFalse(os.path.exists(self.file), name)             # 새 파일이었으니 지운다
                 self.assertIn(["git", "reset", "--quiet", "--", PATH], git.calls)
-                self.assertTrue(self.logged()[-1].endswith(f"code={name}"))
+                self.assertTrue(self.logged()[-1].endswith(f"code={name}" + (" push_s=0" if name == "push" else "")))
         self.put_published(dict(self.public(), held=9))
         git = Tool(**good(status=[(0, ""), (0, ""), (0, MOD), (0, MOD)], blind=1))
         self.assertEqual(self.main(git), 2)
@@ -688,7 +725,7 @@ class MainTest(Case):
         self.main(Tool(status=(0, "")))
         for line in self.logged():
             self.assertNotIn(CANARY, line)
-            self.assertRegex(line, r"^\S+ \[people_push\] run( [a-z]+=[\w:+-]+)+$")
+            self.assertRegex(line, r"^\S+ \[people_push\] run( [a-z]+=[\w:+-]+)+( push_s=\d+)?$")
         note_log = os.path.join(self.repo, "note.log")
         P.note(note_log, "t", code="ok", topic=CANARY, why="has space", n=3, flag=True)
         with open(note_log, encoding="utf-8") as f:

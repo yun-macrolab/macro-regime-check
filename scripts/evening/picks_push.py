@@ -15,7 +15,8 @@ evening_llm.py가 부른다. 여기에는 원문도 모델 호출도 없다 — 
             push가 거절됐고 그사이 main이 움직였으면 한 번만 다시: 문장을 다시 만들지 않고 같은 바이트를 새 main 위에 커밋한다 — 다만
             새 main의 판을 다시 본다(_fits): 판 날짜가 같고, 내린 판이 아니고, 숨김에 걸리지 않고, 문장이 모두 그 판의 항목에 화면 규칙대로
             붙을 때만. 아니면 올리지 않고 Stop("moved") — 그사이 내린 판 위에 문장이 다시 올라가지 않게(다음 실행이 새 판으로 다시 만든다).
-            push하면 기존 daily.yml(push 실행)이 검사하고 배포한다.
+            push하면 기존 daily.yml(push 실행)이 검사하고 배포한다. push의 제한은 PUSH_S초(pre-push 훅이 공개 전 검사를 다시 하는 몫까지 —
+            나머지 git 명령은 GIT_S초), 걸린 시간은 evening_llm의 로그에 push_s(정수 초)로 남는다.
   dispatch  gh workflow run evening.yml --ref main으로 규칙판 실행을 시작하고 끝나기를 기다린다(dispatch_poll_s초마다, dispatch_wait_s초까지).
             GitHub의 예약 실행은 몇 시간씩 늦지만 수동 실행은 늦지 않는다 — 같은 판 날짜면 같은 창에서 다시 계산하므로 겹쳐도 된다.
             언제 시작해도 되는지는 부르는 쪽(evening_llm.due)이 가른다.
@@ -46,7 +47,9 @@ STAGED = tuple(f"{xy} {PATH}" for xy in ("A ", "M ", "AM", "MM"))     # 앞 실�
 UNSTAGE = ("reset", "--quiet", "--", PATH)             # 그 한 경로의 스테이징만 푼다(파일과 커밋은 건드리지 않는다)
 SWITCH = "EVENING_ENABLED"                             # 켜는 스위치 — 저장소 변수(evening.yml이 보는 것과 같은 것)
 NO_HOLD = {"schema": S.SCHEMA, "withdraw": False, "hide_ids": [], "hide_channels": []}
-GIT_S, CHECK_S, GH_S = 120, 600, 60                    # 명령 하나의 시간 제한(초)
+GIT_S, CHECK_S, GH_S = 120, 600, 60                    # 명령 하나의 시간 제한(초) — push만 PUSH_S
+# push의 제한 = pre-push 훅이 다시 하는 전체 기록 검사(CHECK_S 600) + 훅의 나머지(가드 · 작은 테스트 둘 · 네트워크, 60) = 660초
+PUSH_S = CHECK_S + 60                                 # 세 게시기가 같은 값(scripts/test_people_push.py가 견준다)
 
 
 class Stop(Exception):
@@ -144,8 +147,12 @@ def _commit(run, repo, date):
         raise Stop("commits")
 
 
-def _push(run, repo):
-    rc, _ = _call(run, ("git", *PUSH), repo, GIT_S)
+def _push(run, repo, spent=None, clock=time.monotonic):
+    """push 한 번(제한 PUSH_S) → 받아들여졌는가. spent(목록)가 있으면 걸린 초를 더한다 — 로그의 push_s(훅의 검사 시간이 느는 추세를 본다)."""
+    t0 = clock()
+    rc, _ = _call(run, ("git", *PUSH), repo, PUSH_S)
+    if spent is not None:
+        spent.append(clock() - t0)
     return rc == 0
 
 
@@ -181,8 +188,9 @@ def switch(repo, run=subprocess.run):
     return "on" if any(r.get("name") == SWITCH and r.get("value") == "true" for r in rows) else "off"
 
 
-def publish(repo, date, run=subprocess.run, python=sys.executable):
-    """작업 폴더의 요약 파일을 main에 올린다 → "pushed" · "same"(바뀐 것이 없다). 올리지 않고 멈출 때는 Stop(코드)."""
+def publish(repo, date, run=subprocess.run, python=sys.executable, spent=None, clock=time.monotonic):
+    """작업 폴더의 요약 파일을 main에 올린다 → "pushed" · "same"(바뀐 것이 없다). 올리지 않고 멈출 때는 Stop(코드).
+    spent = push마다 걸린 초를 쌓을 목록(없으면 재지 않는다 — evening_llm이 로그의 push_s로 남긴다)."""
     line = _only_picks(run, repo)
     if line is None:
         return "same"
@@ -197,7 +205,7 @@ def publish(repo, date, run=subprocess.run, python=sys.executable):
         raise Stop("head")
     base = here[1]
     _commit(run, repo, date)
-    if _push(run, repo):
+    if _push(run, repo, spent, clock):
         return "pushed"
     _git(run, repo, "fetch", "fetch", "--quiet", "origin", "main")
     if _git(run, repo, "commits", "rev-parse", "origin/main").strip() == base:
@@ -212,7 +220,7 @@ def publish(repo, date, run=subprocess.run, python=sys.executable):
         _undo(run, repo, again)
         raise Stop("moved")
     _commit(run, repo, date)
-    if _push(run, repo):
+    if _push(run, repo, spent, clock):
         return "pushed"
     raise Stop("push")
 

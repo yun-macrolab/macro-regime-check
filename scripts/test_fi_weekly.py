@@ -1351,6 +1351,34 @@ class MainTest(unittest.TestCase):
         self.assertEqual(web.asked, [])
         self.assertNotIn("gh", tool.names())
 
+    def test_push_time_is_logged_and_push_has_its_own_limit(self):
+        """push만 PUSH_S(pre-push 훅이 공개 전 검사를 다시 하는 몫까지)로 부르고 나머지 git은 GIT_S. 걸린 초는 줄 끝의 push_s(정수)."""
+        clock, kws = Clock(), []
+        inner = self.tool()
+
+        def tool(cmd, **kw):
+            kws.append((name_of(cmd), kw.get("timeout")))
+            if name_of(cmd) == "push":
+                clock.t += 71.8                                                   # 훅의 전체 기록 검사까지 72초쯤
+            return inner(cmd, **kw)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = F.main(["--repo-dir", self.repo, "--log", self.log, "--claude", self.exe], run=Claude(), tool=tool, open_=Web(site()),
+                          sleep=clock.sleep, clock=clock, now=lambda: datetime.datetime(2026, 11, 17, 17, 45, tzinfo=KST), pages=pages_of())
+        self.assertEqual(code, 0)
+        self.assertRegex(out.getvalue(), r"result=pushed .* push_s=72$")
+        self.assertEqual([t for n, t in kws if n == "push"], [F.PUSH_S])
+        self.assertEqual({t for n, t in kws if n not in ("push", "blind", "gh")}, {F.GIT_S})
+        self.assertEqual([t for n, t in kws if n == "blind"], [F.CHECK_S])
+        self.assertEqual(F.push_facts([]), {})                                     # push하지 않은 실행에는 칸이 없다
+
+    def test_same_limits_as_the_evening_publisher(self):
+        """세 게시기가 같은 git 꼴 · 제한 — people_push가 없어져도(그 칸을 내림) 저녁판 게시기와는 여기서 견준다."""
+        PP = F._picks()
+        self.assertEqual((F.PUSH, F.STATUS, F.GIT_S, F.CHECK_S, F.PUSH_S), (PP.PUSH, PP.STATUS, PP.GIT_S, PP.CHECK_S, PP.PUSH_S))
+        self.assertGreaterEqual(F.PUSH_S, F.CHECK_S + 30)
+        self.assertGreater(F.PUSH_S, F.GIT_S)
+
     def test_unexpected_error_logs_the_kind_only(self):
         def boom(raw):
             raise RuntimeError("비밀 " + CANARY)

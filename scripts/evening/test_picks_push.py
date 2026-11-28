@@ -112,6 +112,18 @@ class PublishTest(Case):
         self.assertTrue(all(kw["cwd"] == self.repo for kw in git.kw))
         self.assertEqual(git.calls[1][-1].replace("\\", "/"), "scripts/check_blind.py")
 
+    def test_push_has_its_own_limit_and_is_timed(self):
+        """push만 PUSH_S(pre-push 훅이 공개 전 검사를 다시 하는 몫까지), 나머지 git은 GIT_S, 공개 전 검사는 CHECK_S. spent에 걸린 초를 쌓는다."""
+        git, spent, t = Tool(**good()), [], iter([10.0, 74.5])
+        self.assertEqual(P.publish(self.repo, F.EDITION, run=git, spent=spent, clock=lambda: next(t)), "pushed")
+        limits = [(n, kw["timeout"]) for n, kw in zip(git.names(), git.kw)]
+        self.assertEqual([x for x in limits if x[0] == "push"], [("push", P.PUSH_S)])
+        self.assertEqual([x for x in limits if x[0] == "blind"], [("blind", P.CHECK_S)])
+        self.assertEqual({v for n, v in limits if n not in ("push", "blind")}, {P.GIT_S})
+        self.assertEqual(spent, [64.5])
+        self.assertGreaterEqual(P.PUSH_S, P.CHECK_S + 30)
+        self.assertGreater(P.PUSH_S, P.GIT_S)
+
     def test_first_upload_is_an_untracked_file(self):
         self.assertEqual(P.publish(self.repo, F.EDITION, run=Tool(**good(status=(0, NEW)))), "pushed")
 
@@ -201,9 +213,9 @@ class MovedMainTest(Case):
         self.assertEqual(git.count("blind"), 1)
 
     def test_only_one_more_try(self):
-        git = self.moved(push=1)
-        self.stops("push", P.publish, self.repo, F.EDITION, run=git)
-        self.assertEqual(git.count("push"), 2)
+        git, spent = self.moved(push=1), []
+        self.stops("push", P.publish, self.repo, F.EDITION, run=git, spent=spent, clock=lambda: 0.0)
+        self.assertEqual((git.count("push"), len(spent)), (2, 2))               # 멈춰도 두 번 모두 잰다(로그의 push_s는 합)
 
     def test_push_refused_while_main_stood_still_is_not_retried(self):
         git = Tool(**good(push=1))

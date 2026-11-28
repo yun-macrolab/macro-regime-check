@@ -75,6 +75,8 @@ koreaap.com은 /admin만 막고, bond.co.kr에는 robots.txt가 없다(2026-11-2
   num= : ok · table
   code= : ok · switch · gone · dirty · scope · blind · head · commit · commits · moved · push · file · error(kind=) ·
           그리고 picks_push.sync의 사유(status · fetch · detach · git)
+  push_s= : push를 했으면 줄 끝에 걸린 초(다시 한 것까지 합한 정수 — pre-push 훅의 전체 기록 검사가 느는 추세를 본다). push의 제한은
+            PUSH_S초(훅이 공개 전 검사를 다시 하는 몫까지), 나머지 git 명령은 GIT_S초
 """
 import argparse
 import datetime
@@ -254,7 +256,9 @@ STATUS = ("-c", "core.quotePath=false", "status", "--porcelain", "--untracked-fi
 CHANGED = (f" M {PATH}", f"?? {PATH}")
 STAGED = tuple(f"{xy} {PATH}" for xy in ("A ", "M ", "AM", "MM"))
 UNSTAGE = ("reset", "--quiet", "--", PATH)
-GIT_S, CHECK_S, GH_S = 120, 600, 60
+GIT_S, CHECK_S, GH_S = 120, 600, 60                         # 명령 하나의 시간 제한(초) — push만 PUSH_S
+# push의 제한 = pre-push 훅이 다시 하는 전체 기록 검사(CHECK_S 600) + 훅의 나머지(가드 · 작은 테스트 둘 · 네트워크, 60) = 660초
+PUSH_S = CHECK_S + 60                                       # 세 게시기가 같은 값(scripts/test_fi_weekly.py가 저녁판 게시기와 견준다)
 SWITCH = "FI_WEEKLY_OFF"
 WORD_RE = re.compile(r"[a-z_]{1,20}", re.ASCII)
 KIND_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,60}", re.ASCII)
@@ -1407,10 +1411,25 @@ def gone(repo):
     return not os.path.exists(os.path.join(repo, "scripts", "fi_weekly.py"))
 
 
-def publish(repo, doc, today, run=subprocess.run, python=sys.executable, recheck=None):
+def _push(run, repo, spent=None, clock=time.monotonic):
+    """push 한 번(제한 PUSH_S) → 받아들여졌는가. spent(목록)가 있으면 걸린 초를 더한다 — 로그의 push_s(훅의 검사 시간이 느는 추세를 본다)."""
+    t0 = clock()
+    rc = _call_tool(run, ("git", *PUSH), repo, PUSH_S)[0]
+    if spent is not None:
+        spent.append(clock() - t0)
+    return rc == 0
+
+
+def push_facts(spent):
+    """로그에 붙일 push 소요 — push를 했으면 {"push_s": 정수 초(다시 한 것까지 합)}, 안 했으면 {}."""
+    return {"push_s": round(sum(spent))} if spent else {}
+
+
+def publish(repo, doc, today, run=subprocess.run, python=sys.executable, recheck=None, spent=None, clock=time.monotonic):
     """검사를 지난 doc을 main에 올린다 → "pushed" · "same". 멈출 때는 Stop(코드). sync 뒤에만 부른다.
     push가 거절되고 main이 움직였으면 한 번만 다시 — 그 전에 새 main을 다시 본다: 게시기가 지워졌거나(gone), 올라 있던 파일이 새 main에서
-    지워졌거나, 다시 읽은 스위치(recheck)가 실으려는 출처를 내렸으면 올리지 않는다(moved) — 그사이 내린 것을 되살리지 않게."""
+    지워졌거나, 다시 읽은 스위치(recheck)가 실으려는 출처를 내렸으면 올리지 않는다(moved) — 그사이 내린 것을 되살리지 않게.
+    spent = push마다 걸린 초를 쌓을 목록(없으면 재지 않는다)."""
     validate(doc, today)
     had = os.path.exists(_file(repo))
     old = published(repo, today)
@@ -1429,7 +1448,7 @@ def publish(repo, doc, today, run=subprocess.run, python=sys.executable, recheck
         raise Stop("head")
     base = here[1]
     _commit(run, repo, doc["asof"])
-    if _call_tool(run, ("git", *PUSH), repo, GIT_S)[0] == 0:
+    if _push(run, repo, spent, clock):
         return "pushed"
     _git(run, repo, "fetch", "fetch", "--quiet", "origin", "main")
     if _git(run, repo, "commits", "rev-parse", "origin/main").strip() == base:
@@ -1447,7 +1466,7 @@ def publish(repo, doc, today, run=subprocess.run, python=sys.executable, recheck
     if _only_ours(run, repo) is None:
         return "same"
     _commit(run, repo, doc["asof"])
-    if _call_tool(run, ("git", *PUSH), repo, GIT_S)[0] == 0:
+    if _push(run, repo, spent, clock):
         return "pushed"
     raise Stop("push")
 
@@ -1508,7 +1527,8 @@ def run_all(a, io):
         state = read_state(repo)
         io = {**io, "save": lambda: write_state(repo, state)}   # 고칠 때마다 바로 — 강제로 끊겨도 남게(마른 실행은 남기지 않는다)
         doc, seen = update(carried(repo, today), off, today, io, state, a.force, a.model, a.claude)
-        return publish(repo, doc, today, io["tool"], io["python"], recheck=lambda: switch(repo, io["tool"])), seen
+        return publish(repo, doc, today, io["tool"], io["python"], recheck=lambda: switch(repo, io["tool"]),
+                       spent=io.get("spent"), clock=io["clock"]), seen
     except BaseException:
         tidy(repo, io["tool"])
         raise
@@ -1538,20 +1558,21 @@ def main(argv=None, run=subprocess.run, tool=subprocess.run, python=sys.executab
     """run = claude를 부르는 실행기, tool = git · gh · 공개 전 검사를 부르는 실행기, open_ = 받는 함수(테스트가 바꿔 끼운다)."""
     a = parse(argv)
     stamp = (now() if now else datetime.datetime.now().astimezone()).replace(microsecond=0)
-    io = {"run": run, "tool": tool, "python": python, "open": open_, "sleep": sleep, "clock": clock,
+    spent = []                                             # push마다 걸린 초 — 줄 끝의 push_s
+    io = {"run": run, "tool": tool, "python": python, "open": open_, "sleep": sleep, "clock": clock, "spent": spent,
           "today": stamp.date(), "pages": pages or pdf_pages, "ready": (lambda: True) if pages else pypdf_ready}
     log = log_path(a)
     try:
         result, seen = run_all(a, io)
     except Stop as e:
-        note(log, stamp.isoformat(), code=e.code, **({"why": e.why} if e.why else {}))
+        note(log, stamp.isoformat(), code=e.code, **({"why": e.why} if e.why else {}), **push_facts(spent))
         return 2
     except Exception as e:
-        note(log, stamp.isoformat(), code="error", kind=type(e).__name__)
+        note(log, stamp.isoformat(), code="error", kind=type(e).__name__, **push_facts(spent))
         return 1
     if a.dry_run:
         print(dry_out(a.repo_dir), flush=True)
-    note(log, stamp.isoformat(), code="ok", result=result, **seen)
+    note(log, stamp.isoformat(), code="ok", result=result, **seen, **push_facts(spent))
     return 0
 
 

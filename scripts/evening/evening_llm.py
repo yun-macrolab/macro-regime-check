@@ -50,6 +50,8 @@ PC가 꺼졌거나 로그인이 만료됐거나 검사에 걸린 날은 문장 �
 종료코드: 0 올렸거나 할 일이 없었다(스위치가 꺼져 있던 날도) / 2 요약 층을 내지 못했다(규칙판은 그대로다) / 1 예상하지 못한 실패
 로그: 한 실행에 한두 줄, 사용자 폴더의 .macro-notes/evening-summary.log(--dry-run은 <work>/picks_dry/). 개수 · 날짜 · 코드뿐이다 —
   문장과 원문은 로그 · 표준 출력에 쓰지 않고, 예외는 종류 이름만 남긴다. ctx = 점검 호출에 실린 입력 토큰(맥락 상한을 정할 때 본다).
+  make 줄은 push를 했으면 끝에 push_s=걸린 초(다시 한 것까지 합한 정수 — pre-push 훅의 전체 기록 검사가 느는 추세를 본다). 멈춘 줄 ·
+  예상하지 못한 실패(code=error) 줄에도 붙는다.
   run의 switch: on · off · unread, dispatch: skip(--dispatch 없음) · off(때가 아니거나 꺼져 있음) · ok · failed · timeout · error
   code: ok · unread(글을 하나도 못 받음) · tools(격리가 깨짐) · context(물음 말고 다른 것이 모델에게 실림) · tool_use · stream · result ·
         exit(claude 실패 — 로그인 만료 등) · timeout · missing(claude 없음) · json(답이 JSON이 아님) · error,
@@ -468,7 +470,7 @@ def _switch(a, io, repo):
     return getattr(a, "switch", None) or P.switch(repo, io["tool"])
 
 
-def _make(a, io, repo, at, seen):
+def _make(a, io, repo, at, seen, spent=None):
     """고르기 → 점검 · 받기 → 묻기 → 검사 → 쓰기(→ 올리기) → 결과 낱말(same · off · dry · skip · pushed). seen에 로그에 남길 개수를 쌓는다.
     스위치가 꺼져 있으면 고르지도 읽지도 묻지도 않는다 — 올라가 있는 문장이 있을 때만 빈 층으로 바꿔 올린다."""
     data, work = os.path.join(repo, "data"), os.path.join(repo, ".work", "evening")
@@ -503,22 +505,30 @@ def _make(a, io, repo, at, seen):
         if ov_review is not None:
             S.write_json(os.path.join(out, "review_overview.json"), ov_review)
         return "dry"
-    return P.publish(repo, date, io["tool"]) if getattr(a, "publish", False) else "skip"
+    return P.publish(repo, date, io["tool"], spent=spent, clock=io["clock"]) if getattr(a, "publish", False) else "skip"
 
 
 def make(a, io):
     """둘째 단계 — 요약 층을 만들고(올리고) 로그 한 줄을 남긴다 → 종료코드."""
-    repo, at, seen = os.path.abspath(a.repo_dir), S.iso(io["now"]()), {}
+    repo, at, seen, spent = os.path.abspath(a.repo_dir), S.iso(io["now"]()), {}, []     # spent = push마다 걸린 초 — 줄 끝의 push_s
     try:
-        result = _make(a, io, repo, at, seen)
+        result = _make(a, io, repo, at, seen, spent)
     except Ask as e:
         note(log_path(a), at, "make", **seen, **({} if e.n is None else {"ctx": e.n}), code=e.code)
         return 2
     except P.Stop as e:
-        note(log_path(a), at, "make", **seen, result=e.code, code=e.code)
+        note(log_path(a), at, "make", **seen, result=e.code, code=e.code, **_pushed(spent))
         return 2
-    note(log_path(a), at, "make", **seen, result=result, code="ok")
+    except Exception as e:                             # 예상하지 못한 실패 — main의 줄과 같은 꼴에 push_s만 더한다(push 뒤에 났을 수 있다)
+        note(log_path(a), at, "make", code="error", kind=type(e).__name__, **_pushed(spent))
+        return 1
+    note(log_path(a), at, "make", **seen, result=result, code="ok", **_pushed(spent))
     return 0
+
+
+def _pushed(spent):
+    """make 줄 끝에 붙일 push 소요 — push를 했으면 {"push_s": 정수 초(다시 한 것까지 합)}, 안 했으면 {}."""
+    return {"push_s": round(sum(spent))} if spent else {}
 
 
 # ---------- 한 번에 돌리기 ----------

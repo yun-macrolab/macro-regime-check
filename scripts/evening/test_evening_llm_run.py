@@ -106,7 +106,7 @@ class PublishRunTest(RunCase):
         self.assertEqual(len(log.strip().split("\n")), 2)                     # 한 실행 한두 줄
         self.assertRegex(log, r"(?m)^2026-10-08T18:20:00\+09:00 \[evening_llm\] run switch=on dispatch=skip code=ok$")
         self.assertRegex(log, r"(?m)^2026-10-08T18:20:00\+09:00 \[evening_llm\] make edition=2026-10-08 picked=3 ctx=120 asked=3 posts=8 requests=7 "
-                              r"kept=3 dropped=0 ov=none result=pushed code=ok$")
+                              r"kept=3 dropped=0 ov=none result=pushed code=ok push_s=0$")      # push했으면 줄 끝에 걸린 초
         self.clean(log, out)
         self.assertFalse(os.path.exists(os.path.join(self.work, "picks_dry")))
 
@@ -226,6 +226,15 @@ class StopTest(RunCase):
                 code, out = self.go(git=git)
                 self.assertEqual((code, git.count("push")), (2, 1 if want == "push" else 0))
                 self.assertIn(f"result={want} code={want}", self.logged())
+                self.assertEqual(self.logged().splitlines()[-1].endswith(" push_s=0"), want == "push")   # push까지 간 실행만
+
+    def test_an_unexpected_failure_after_a_push_keeps_its_push_time(self):
+        # 앞의 fetch는 sync — 거절된 push 뒤의 fetch에서 Stop이 아닌 예외가 난다
+        git = Tool(**{**good(status=[(0, ""), (0, NEW)]), "push": 1, "fetch": [0, RuntimeError(F.CANARIES[0])]})
+        code, out = self.go(git=git)
+        self.assertEqual((code, git.count("push")), (1, 1))
+        self.assertTrue(self.logged().splitlines()[-1].endswith(" make code=error kind=RuntimeError push_s=0"), self.logged())
+        self.clean(self.logged(), out)
 
     def test_a_broken_edition_is_an_error_without_its_text(self):
         with open(os.path.join(self.data, "digest.json"), "w", encoding="utf-8") as f:

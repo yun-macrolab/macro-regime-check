@@ -30,6 +30,7 @@
   --dry-run  git을 부르지 않는다 — 검사하고 <repo>/.work/people_dry/people_remarks.json에 공개 꼴을 쓴다(로그도 그 폴더에).
 종료코드: 0 올렸거나(pushed) 같다(same) / 2 올리지 않았다(Stop) / 1 예상하지 못한 실패
 로그: 한 실행에 한 줄, 사용자 폴더의 .macro-notes/people-push.log — 코드 · 개수 · 날짜뿐이다(파일의 글은 싣지 않는다).
+  push를 했으면 줄 끝에 push_s=걸린 초(다시 한 것까지 합한 정수) — pre-push 훅의 전체 기록 검사가 기록과 함께 느는 추세를 본다.
 약속(두 저장소가 같아야 한다): 아래 상수들 — 비공개 쪽의 짝 테스트가 견준다.
 """
 import argparse
@@ -40,6 +41,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -85,7 +87,9 @@ STATUS = ("-c", "core.quotePath=false", "status", "--porcelain", "--untracked-fi
 CHANGED = (f" M {PATH}", f"?? {PATH}")                     # 고쳐진 파일 · 처음 생긴 파일 — 올릴 수 있는 변경은 이 한 줄뿐이다
 STAGED = tuple(f"{xy} {PATH}" for xy in ("A ", "M ", "AM", "MM"))     # 커밋 직전에 끊긴 실행의 잔재 — sync가 푼다
 UNSTAGE = ("reset", "--quiet", "--", PATH)
-GIT_S, CHECK_S = 120, 600                                   # 명령 하나의 시간 제한(초)
+GIT_S, CHECK_S = 120, 600                                   # 명령 하나의 시간 제한(초) — push만 PUSH_S
+# push의 제한 = pre-push 훅이 다시 하는 전체 기록 검사(CHECK_S 600) + 훅의 나머지(가드 · 작은 테스트 둘 · 네트워크, 60) = 660초
+PUSH_S = CHECK_S + 60                                       # 세 게시기가 같은 값(test_people_push가 견준다)
 WORD_RE = re.compile(r"[a-z_]{1,20}", re.ASCII)            # 로그 값의 꼴 — 코드 · 사유 이름
 KIND_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,60}", re.ASCII)
 
@@ -435,13 +439,23 @@ def _commit(run, repo, date):
         raise Stop("commits")
 
 
-def _push(run, repo):
-    rc, _ = _call(run, ("git", *PUSH), repo, GIT_S)
+def _push(run, repo, spent=None, clock=time.monotonic):
+    """push 한 번(제한 PUSH_S) → 받아들여졌는가. spent(목록)가 있으면 걸린 초를 더한다 — 로그의 push_s(훅의 검사 시간이 느는 추세를 본다)."""
+    t0 = clock()
+    rc, _ = _call(run, ("git", *PUSH), repo, PUSH_S)
+    if spent is not None:
+        spent.append(clock() - t0)
     return rc == 0
 
 
-def publish(repo, doc, keys, today, run=subprocess.run, python=sys.executable):
-    """검사를 지난 공개 꼴 doc을 main에 올린다 → "pushed" · "same". 올리지 않고 멈출 때는 Stop(코드). sync 뒤에만 부른다."""
+def push_facts(spent):
+    """로그에 붙일 push 소요 — push를 했으면 {"push_s": 정수 초(다시 한 것까지 합)}, 안 했으면 {}."""
+    return {"push_s": round(sum(spent))} if spent else {}
+
+
+def publish(repo, doc, keys, today, run=subprocess.run, python=sys.executable, spent=None, clock=time.monotonic):
+    """검사를 지난 공개 꼴 doc을 main에 올린다 → "pushed" · "same". 올리지 않고 멈출 때는 Stop(코드). sync 뒤에만 부른다.
+    spent = push마다 걸린 초를 쌓을 목록(없으면 재지 않는다)."""
     if _same(repo, doc):
         return "same"
     raw = dump(doc)
@@ -458,7 +472,7 @@ def publish(repo, doc, keys, today, run=subprocess.run, python=sys.executable):
         raise Stop("head")
     base = here[1]
     _commit(run, repo, doc["asof"])
-    if _push(run, repo):
+    if _push(run, repo, spent, clock):
         return "pushed"
     _git(run, repo, "fetch", "fetch", "--quiet", "origin", "main")
     if _git(run, repo, "commits", "rev-parse", "origin/main").strip() == base:
@@ -475,7 +489,7 @@ def publish(repo, doc, keys, today, run=subprocess.run, python=sys.executable):
     if _only_ours(run, repo) is None:
         return "same"
     _commit(run, repo, doc["asof"])
-    if _push(run, repo):
+    if _push(run, repo, spent, clock):
         return "pushed"
     raise Stop("push")
 
@@ -511,7 +525,7 @@ def dry_out(repo):
     return os.path.join(os.path.abspath(repo), ".work", "people_dry", "people_remarks.json")
 
 
-def run_all(a, run=subprocess.run, python=sys.executable, today=None):
+def run_all(a, run=subprocess.run, python=sys.executable, today=None, spent=None, clock=time.monotonic):
     """sync → 원본 검사 → 공개 꼴 → 올리기 → (결과, 자료). Stop은 그대로 올린다 — sync 뒤에 멈추면 발언 파일을 정리한 뒤에."""
     repo = os.path.abspath(a.repo_dir)
     today = today or datetime.date.today()
@@ -526,7 +540,7 @@ def run_all(a, run=subprocess.run, python=sys.executable, today=None):
     try:
         keys = roster(repo)                                    # 방금 옮긴 main의 명단
         doc = load(a.source, keys, today)
-        return publish(repo, doc, keys, today, run, python), doc
+        return publish(repo, doc, keys, today, run, python, spent, clock), doc
     except BaseException:
         tidy(repo, run)                                        # 저녁판 게시가 다음 실행에서 dirty로 막히지 않게
         raise
@@ -541,21 +555,22 @@ def parse(argv=None):
     return ap.parse_args(argv)
 
 
-def main(argv=None, run=subprocess.run, python=sys.executable, today=None, now=None):
+def main(argv=None, run=subprocess.run, python=sys.executable, today=None, now=None, clock=time.monotonic):
     a = parse(argv)
     at = (now() if now else datetime.datetime.now().astimezone()).replace(microsecond=0).isoformat()     # 이 PC의 시각(오프셋 포함)
     log = log_path(a)
+    spent = []                                                 # push마다 걸린 초 — 줄 끝의 push_s
     try:
-        result, doc = run_all(a, run, python, today)
+        result, doc = run_all(a, run, python, today, spent, clock)
     except Stop as e:
-        note(log, at, code=e.code, **({"why": e.why} if e.why else {}))
+        note(log, at, code=e.code, **({"why": e.why} if e.why else {}), **push_facts(spent))
         return 2
     except Exception as e:                                     # 예상하지 못한 실패 — 종류 이름만 남긴다
-        note(log, at, code="error", kind=type(e).__name__)
+        note(log, at, code="error", kind=type(e).__name__, **push_facts(spent))
         return 1
     if a.dry_run:
         print(dry_out(a.repo_dir), flush=True)
-    note(log, at, code="ok", result=result, asof=doc["asof"], **counts(doc))
+    note(log, at, code="ok", result=result, asof=doc["asof"], **counts(doc), **push_facts(spent))
     return 0
 
 
