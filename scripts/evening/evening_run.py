@@ -22,6 +22,20 @@ pipeline   tg_collect → digest_cluster → digest_score → digest_build → d
     일정표가 끝나면 '발표일 일치'·A급 낱말 점수·'다가오는 일정'의 달력 줄이 조용히 사라지므로. 실행은 막지 않는다.
   종료코드: 0 <out>에 게시할 것이 있다(publish=true) 또는 늦은 예약 실행이라 건너뛰었다(publish=false) / 1 게시할 것이 없다(실패)
 
+why        알림 사유 모으기(evening.yml collect의 같은 이름 단계 — 2026-11-29 워크플로의 인라인 코드를 옮겼다). 게시할 상태 파일
+           (<out>/digest_status.json, 공개되는 것)과 출처 목록(<data>/sources.json)만 읽는다(요청 0회). 알림이 사유를 하나로 덮지
+           않게(2026-11-13~23 jk_bond가 제목 바뀜으로 10판 안 읽혔는데 사유는 empty_streak만 찍혔다) 모두 모은다:
+      reasons  short · broken · empty_streak · error · withdrawn 가운데 상태의 사유 + 채널 바뀜이 있으면 title · rewind
+      changed  제목 바뀜·글 번호 거꾸로인 채널(채널:코드)
+      stale    fail_streak_alert판(digest_rules.TH, 지금 3) 이상 이어서 안 읽힌 채널(채널:판 수 — 채권 채널이 아니어도)
+      mail     오래가는 실패가 문턱에 '처음 닿은' 채널(채널:코드:판 수) — 이 판에만 실행을 실패로 끝내 메일을 한 번 받는다(MAIL_AT):
+               채권 그룹(bond) 채널이 정확히 4판(평일 4판 — 주말을 끼면 달력 6일까지) · 어느 채널이든 정확히 10판(약 2주) · 스스로 풀리지 않는 코드
+               (title · rewind)가 정확히 5판. '정확히 같을 때'만이라 다음 판(5 · 11 · 6판)부터는 다시 경고만 남는다.
+               --previous(main에 이미 올라가 있는 data/digest_status.json)에 그 채널이 같은 판 수로 있으면 싣지 않는다 — 같은 판을
+               다시 돌린 실행(PC의 재실행)이 같은 메일을 또 내지 않게. 그 파일이 없거나 못 읽으면 견주지 않는다.
+    내보내는 것은 정해 둔 낱말 · 출처 목록에 있는 채널 이름(공개 data/sources.json의 handle) · 판 수뿐이다.
+    상태 파일이 없거나 못 읽으면 아무것도 쓰지 않고 종료코드 1(단계는 continue-on-error — alert는 collect의 reason 하나로 알린다).
+
 watch      수집하지 않는다(텔레그램 요청 0회). main의 data/digest_status.json이 나왔어야 할 판을 낸 상태인지 보고,
            공개 페이지의 같은 파일과 견준다 — 요청은 공개 페이지에 한 번뿐이다.
   - 나왔어야 할 판 = 마감 시각(late_kst, 22:41 KST)이 지난 마지막 평일의 판(due_edition — 화면 site/evening.js의 dueEdition과
@@ -33,6 +47,8 @@ watch      수집하지 않는다(텔레그램 요청 0회). main의 data/digest
 출력은 공개 Actions 로그에 남는다 — 정해 둔 낱말(true·false·사유·단계 이름)만 찍는다.
 사용법: python scripts/evening/evening_run.py pipeline [--work .work/evening] [--out 폴더] [--data data] [--replay] [--now ISO]
                                                       [--event schedule]
+        python scripts/evening/evening_run.py why --status _evening/digest_status.json [--previous data/digest_status.json]
+                                                 [--data data] [--github-output 파일]
         python scripts/evening/evening_run.py watch --page-url https://<소유자>.github.io/<저장소> [--data data] [--now ISO]
 """
 import argparse
@@ -45,6 +61,7 @@ import urllib.parse
 import urllib.request
 
 import digest_check as C
+import digest_rules as R
 import digest_schema as S
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -54,6 +71,11 @@ SAME = ("edition", "checked_at", "published")       # 페이지와 main의 상�
 TIMEOUT = 20
 MAX_BYTES = 200_000
 CAL_AHEAD = 30                                       # 일정표의 마지막 일정까지 이 날수가 안 남으면 경고(실행은 그대로)
+STUCK = ("title", "rewind")                          # 스스로 풀리지 않는 채널 코드(제목 바뀜 · 글 번호 거꾸로)
+# 오래가는 실패를 메일로 한 번 올리는 판 수(이어서 안 읽힌 판 — fail_streak가 '정확히' 이 값인 판에만, 운영자 결정 2026-11-29)
+MAIL_AT = {"bond": 4,                                # 채권 그룹 채널 — 평일 4판(판 = 평일 저녁 하루, 주말 끼면 달력 6일)
+           "any": 10,                                # 어느 채널이든 — 약 2주
+           "stuck": 5}                               # 코드가 STUCK인 채널 — 약 1주
 
 
 def _emit(path, name, **facts):
@@ -163,6 +185,48 @@ def pipeline(a, run=subprocess.run):
     return 0
 
 
+# ---------- why ----------
+
+def mail_due(chan, group):
+    """이 판에서 그 채널의 실패가 문턱에 처음 닿았는가(MAIL_AT — 정확히 같을 때만 참이라 메일은 한 번이다)."""
+    n = chan["fail_streak"]
+    return ((group == "bond" and n == MAIL_AT["bond"]) or n == MAIL_AT["any"]
+            or (chan["code"] in STUCK and n == MAIL_AT["stuck"]))
+
+
+def gather(status, sources, previous=None):
+    """(reasons, changed, stale, mail) — 낱말 목록 넷. 출처 목록에 없는 채널은 싣지 않는다.
+    previous = main에 이미 있는 상태(없으면 None) — 그 채널이 같은 판 수로 있으면 이미 알린 것이라 mail에 싣지 않는다."""
+    group = {c["handle"]: c["group"] for c in sources["channels"]}
+    told = {c["ch"]: c["fail_streak"] for c in (previous or {"channels": []})["channels"]}
+    chans = [c for c in status["channels"] if c["ch"] in group]
+    changed = [f"{c['ch']}:{c['code']}" for c in chans if c["code"] in STUCK]
+    stale = [f"{c['ch']}:{c['fail_streak']}" for c in chans if c["fail_streak"] >= R.TH["fail_streak_alert"]]
+    mail = [f"{c['ch']}:{c['code']}:{c['fail_streak']}" for c in chans
+            if mail_due(c, group[c["ch"]]) and told.get(c["ch"]) != c["fail_streak"]]
+    reasons = [] if status["reason"] == "ok" else [status["reason"]]
+    reasons += sorted({c.split(":")[1] for c in changed})
+    return reasons, changed, stale, mail
+
+
+def why(a):
+    st = S.validate_status(S.read_json(a.status))
+    src = S.validate_sources(S.read_json(os.path.join(a.data, "sources.json")))
+    prev = None
+    if a.previous:
+        try:
+            prev = S.validate_status(S.read_json(a.previous))
+        except (OSError, ValueError, TypeError, KeyError):
+            prev = None                                  # 견줄 것이 없다 — 문턱 규칙만으로
+    reasons, changed, stale, mail = gather(st, src, prev)
+    facts = {"reasons": reasons, "changed": changed, "stale": stale, "mail": mail}
+    print("[evening_run] why " + " ".join(f"{k}={len(v)}" for k, v in facts.items()))
+    if a.github_output:
+        with open(a.github_output, "a", encoding="utf-8") as f:
+            f.write("".join(f"{k}={' '.join(v)}\n" for k, v in facts.items()))
+    return 0
+
+
 # ---------- watch ----------
 
 def _status(doc):
@@ -229,11 +293,17 @@ def main(argv=None, run=subprocess.run, opener=None):
                    help="Actions의 이벤트 이름($GITHUB_EVENT_NAME) — schedule이면 판의 저녁(평일 17:30 ~ 이튿날 06:00 KST) 밖에서는 건너뛴다")
     w = sub.add_parser("watch", help="main과 공개 페이지의 판 견주기")
     w.add_argument("--page-url", required=True, help="공개 페이지 주소 (https://<소유자>.github.io/<저장소>)")
-    for x in (p, w):
+    y = sub.add_parser("why", help="알림 사유 모으기(게시할 상태 파일에서)")
+    y.add_argument("--status", required=True, help="게시할 상태 파일 (워크플로: _evening/digest_status.json)")
+    y.add_argument("--previous", default=None, help="main에 이미 있는 상태 파일 (워크플로: data/digest_status.json) — 같은 판 수면 다시 알리지 않는다")
+    for x in (p, w, y):
         x.add_argument("--data", default=S.DATA, help="저장소의 data/ 폴더")
-        x.add_argument("--now", default=None, help="실행 시각(ISO +09:00, 기본: 지금)")
         x.add_argument("--github-output", default=None, help="결과를 덧붙여 쓸 파일(Actions의 $GITHUB_OUTPUT)")
+    for x in (p, w):
+        x.add_argument("--now", default=None, help="실행 시각(ISO +09:00, 기본: 지금)")
     a = ap.parse_args(argv)
+    if a.cmd == "why":
+        return why(a)
     return pipeline(a, run) if a.cmd == "pipeline" else watch(a, opener)
 
 

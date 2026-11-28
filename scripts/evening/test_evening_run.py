@@ -403,6 +403,128 @@ class WatchTest(unittest.TestCase):
                 self.assertEqual(page.urls, [])                                 # 꼴이 다른 주소로는 요청하지 않는다
 
 
+class WhyTest(unittest.TestCase):
+    """알림 사유 모으기 — 사유를 모두 모으고, 오래가는 실패는 문턱에 '처음 닿은' 판에만 mail로 올린다(메일 한 번)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.data, self.out = os.path.join(self.tmp.name, "data"), os.path.join(self.tmp.name, "_evening")
+        self.gh = os.path.join(self.tmp.name, "github_output")
+        put(self.data, {"sources.json": fx("sources")})
+
+    def status(self, fails=(), reason=None):
+        """fails = [(채널, 코드, 판 수)] — 그 채널을 안 읽힌 것으로 바꾼 상태 파일."""
+        st = fx("status")
+        for ch, code, n in fails:
+            c = next(c for c in st["channels"] if c["ch"] == ch)
+            c.update(ok=False, code=code, fail_streak=n, posts=0, with_text=0, in_window=0)
+        st["counts"]["channels_ok"] = sum(c["ok"] for c in st["channels"])
+        if reason:
+            st.update(reason=reason, ok=False)
+        put(self.out, {"digest_status.json": S.validate_status(st)})
+
+    def why(self):
+        if os.path.exists(self.gh):
+            os.remove(self.gh)
+        code, text = quiet("evening_run", E.main, ["why", "--status", os.path.join(self.out, "digest_status.json"),
+                                                    "--data", self.data, "--github-output", self.gh])
+        out = {}
+        if os.path.exists(self.gh):
+            with open(self.gh, encoding="utf-8") as f:
+                out = dict(line.rstrip("\n").split("=", 1) for line in f)
+        return code, out, text
+
+    def mail_of(self, fails):
+        self.status(fails)
+        code, out, _ = self.why()
+        self.assertEqual(code, 0)
+        return out["mail"]
+
+    def test_all_reasons_are_gathered(self):
+        self.status([("fxbond5", "title", 3), ("fxpers8", "rewind", 1), ("fxanal1", "no_preview", 7)], reason="short")
+        code, out, text = self.why()
+        self.assertEqual(code, 0)
+        self.assertEqual(out["reasons"], "short rewind title")
+        self.assertEqual(out["changed"], "fxbond5:title fxpers8:rewind")
+        self.assertEqual(out["stale"], "fxbond5:3 fxanal1:7")                   # 채권 채널이 아니어도 문턱(3) 넘으면
+        self.assertEqual(out["mail"], "")
+        self.assertEqual(text, "[evening_run] why reasons=3 changed=2 stale=2 mail=0\n")   # 로그에는 개수만
+
+    def test_a_quiet_edition_writes_empty_lines(self):
+        self.status()
+        code, out, _ = self.why()
+        self.assertEqual((code, out), (0, {"reasons": "", "changed": "", "stale": "", "mail": ""}))
+
+    def test_bond_channel_mails_once_on_the_fourth_edition(self):
+        self.assertEqual(E.MAIL_AT["bond"], 4)
+        got = [self.mail_of([("fxbond2", "no_preview", n)]) for n in range(1, 9)]
+        self.assertEqual(got, ["", "", "", "fxbond2:no_preview:4", "", "", "", ""])     # 4판에 한 번 — 매일 같은 메일은 없다
+        self.assertEqual(self.mail_of([("fxanal2", "no_preview", 4)]), "")            # 채권 그룹이 아니면 4판은 경고만
+
+    def test_any_channel_mails_once_after_about_two_weeks(self):
+        self.assertEqual(E.MAIL_AT["any"], 10)
+        for ch in ("fxpers3", "fxanal3", "fxbond3"):
+            got = [self.mail_of([(ch, "fetch", n)]) for n in (9, 10, 11, 20)]
+            self.assertEqual(got, ["", f"{ch}:fetch:10", "", ""], ch)
+
+    def test_stuck_codes_mail_once_on_the_fifth_edition(self):
+        self.assertEqual(E.MAIL_AT["stuck"], 5)
+        for code in ("title", "rewind"):
+            got = [self.mail_of([("fxpers4", code, n)]) for n in (4, 5, 6)]
+            self.assertEqual(got, ["", f"fxpers4:{code}:5", ""], code)
+        self.assertEqual(self.mail_of([("fxpers4", "fetch", 5)]), "")                 # 스스로 풀릴 수 있는 코드는 5판에 올리지 않는다
+        self.assertEqual(self.mail_of([("fxbond4", "title", 4)]), "fxbond4:title:4")  # 채권 4판이 먼저 — 그 뒤 5판에도 한 번 더
+        self.assertEqual(self.mail_of([("fxbond4", "title", 5)]), "fxbond4:title:5")
+
+    def test_several_channels_are_listed_together(self):
+        self.assertEqual(self.mail_of([("fxbond1", "fetch", 4), ("fxpers1", "budget", 10), ("fxpers2", "rewind", 5),
+                                       ("fxpers5", "fetch", 6)]),
+                         "fxbond1:fetch:4 fxpers1:budget:10 fxpers2:rewind:5")
+
+    def test_a_rerun_of_the_same_edition_does_not_mail_again(self):
+        """main에 이미 같은 판 수로 올라간 채널은 다시 알리지 않는다(PC의 재실행) — 그 파일이 없거나 깨졌으면 문턱 규칙만으로."""
+        prev = os.path.join(self.tmp.name, "main_status.json")
+        self.status([("fxbond2", "fetch", 4), ("fxpers1", "fetch", 10)])
+        put(self.tmp.name, {"main_status.json": S.read_json(os.path.join(self.out, "digest_status.json"))})
+        self.status([("fxbond2", "fetch", 4), ("fxpers1", "fetch", 10), ("fxpers2", "title", 5)])
+        argv = ["why", "--status", os.path.join(self.out, "digest_status.json"), "--data", self.data, "--github-output", self.gh]
+        code, _ = quiet("evening_run", E.main, argv + ["--previous", prev])
+        with open(self.gh, encoding="utf-8") as f:
+            out = dict(line.rstrip("\n").split("=", 1) for line in f)
+        self.assertEqual((code, out["mail"]), (0, "fxpers2:title:5"))
+        self.assertEqual(out["stale"], "fxbond2:4 fxpers1:10 fxpers2:5")        # 경고 줄은 그대로
+        for broken in ("{nope", None):
+            os.remove(self.gh)
+            if broken:
+                with open(prev, "w", encoding="utf-8") as f:
+                    f.write(broken)
+            else:
+                os.remove(prev)
+            code, _ = quiet("evening_run", E.main, argv + ["--previous", prev])
+            with open(self.gh, encoding="utf-8") as f:
+                out = dict(line.rstrip("\n").split("=", 1) for line in f)
+            self.assertEqual((code, out["mail"]), (0, "fxbond2:fetch:4 fxpers1:fetch:10 fxpers2:title:5"), broken)
+
+    def test_channels_outside_the_list_are_left_out(self):
+        self.status([("fxbond2", "fetch", 4)])
+        src = fx("sources")
+        src["channels"] = [c for c in src["channels"] if c["handle"] != "fxbond2"]
+        put(self.data, {"sources.json": src})
+        code, out, _ = self.why()
+        self.assertEqual((code, out["mail"], out["stale"]), (0, "", ""))
+
+    def test_missing_or_broken_status_writes_nothing(self):
+        code, out, text = self.why()                                             # 상태 파일 없음
+        self.assertEqual((code, out), (1, {}))
+        self.assertEqual(text, "[evening_run] 실패: FileNotFoundError\n")
+        os.makedirs(self.out, exist_ok=True)
+        with open(os.path.join(self.out, "digest_status.json"), "w", encoding="utf-8") as f:
+            f.write("{broken")
+        code, out, text = self.why()
+        self.assertEqual((code, out, text), (1, {}, "[evening_run] 실패: ValueError\n"))
+
+
 class PublishTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

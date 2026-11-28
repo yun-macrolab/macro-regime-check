@@ -11,7 +11,7 @@
 #             예약·수동 실행은 가지의 '지금' 끝을 받아 그 커밋을 뒤 잡들에 넘긴다(같은 그룹의 앞 실행을 기다린 사이 main이 움직였을 수 있다).
 #             저장소의 data/를 읽는 실자료 테스트(test_digest_more.PublishedTest · test_digest_picks.PublishedFileTest)는 여기서 건너뛴다
 #             (잡 환경 MRC_SKIP_REAL_DATA=1 — 개수는 그대로, 'skipped'로 센다). 봇의 판 커밋 하나가 다음 예약 수집·감시의 문을 막지 않게
-#             (2026-10-09 예약 2건이 PublishedTest에서 멈췄다). 같은 테스트는 publish의 봇 커밋 뒤에 '경고만'으로 돈다. 로컬·PC 훅은 변수가
+#             (2026-10-09 예약 2건이 PublishedTest에서 멈췄다). 같은 테스트는 publish의 봇 커밋 뒤에 돈다(공개를 막지 않고 실패하면 메일). 로컬·PC 훅은 변수가
 #             없으니 지금처럼 돈다.
 #             17:41 예약 수집만: 오늘 판이 이미 main에 있으면(data/digest_status.json의 edition이 지금의 판 날짜(digest_schema.edition_date —
 #             KST, 6시간 당김)이고 published가 true이며 사유가 ok·empty_streak) 수집·게시를 건너뛰고 ::notice::만 남긴다(PC의 수동 실행이 먼저
@@ -30,7 +30,7 @@
 #             옮긴 뒤 새 산출물까지 공개 전 검사를 거쳐 봇이 커밋한다. main에서만, 켜 둔 때만.
 #             push가 밀리면(non-fast-forward) 5초 쉬고 한 번만 다시 rebase·push한다(내리기도 같다). rebase로 main의 새 커밋을 받은 때는
 #             (처음·재시도 모두) push 전에 최종 트리로 공개 전 검사를 다시 돌고, 걸리면 push하지 않는다(내리기도 같다).
-#             봇 커밋 뒤에 실자료 테스트를 경고만으로 돈다.
+#             봇 커밋 뒤에 실자료 테스트를 돈다 — 실패해도 커밋·배포는 그대로이고(이미 나간 뒤), alert가 실행을 실패로 끝내 메일을 받는다.
 #   takedown  수동 실행에서 takedown을 켰을 때만. 수집하지 않고 저녁 자료를 빈 판으로 바꿔 커밋한다(지난 판 파일·목차도 지운다).
 #             저녁 테스트에 기대지 않는다(check가 그 단계를 건너뛴다) — 테스트가 깨진 날에도 내릴 수 있게. 공개 전 검사는 거친다.
 #             빈 판조차 못 만드는 날(저녁 코드가 깨진 날)에는 저녁판 파일을 지운다 — 화면은 '판 없음'을 보여 준다.
@@ -44,11 +44,14 @@
 #             잡에서 올린 직후의 배포가 아티팩트를 못 찾아 실패했다(daily.yml 머리말 deploy). 배포는 실패하면 30초 뒤 한 번만 다시 한다.
 #   alert     게시·배포를 마친 뒤에 돈다. 사유를 하나로 덮지 않고 모두 적는다(collect의 '알림 사유 모으기' — 상태 파일 하나에서).
 #             판을 못 냈거나 반쯤 낸 날(수집 부족 short · 미리보기 형식 바뀜 broken · 단계 실패 error)과 게시 잡(publish) 실패 · Pages
-#             올리기·배포 실패(사이트는 직전 판)는 ::error::로 실행을 실패로 끝내 GitHub 알림 메일을 받는다. 경고 문구의 '판은 나갔다'는
-#             게시 잡이 성공한 때만 쓴다.
+#             올리기·배포 실패(사이트는 직전 판) · 봇 커밋 뒤 실자료 테스트 실패(판은 이미 나갔다 — 테스트의 기대가 낡았는지 먼저 본다)는
+#             ::error::로 실행을 실패로 끝내 GitHub 알림 메일을 받는다. 경고 문구의 '판은 나갔다'는 게시 잡이 성공한 때만 쓴다.
 #             판은 정상으로 나간 날의 정보성 사유(꼭 볼 것 0건 연속 empty_streak · 채널 제목 바뀜 title · 글 번호 거꾸로 rewind · 채널이
-#             fail_streak_alert판(digest_rules.py, 지금 3) 넘게 이어서 안 읽힘)는 ::warning::과 실행 요약 한 단락만 남기고 실행은 성공이다
+#             fail_streak_alert판(digest_rules.py, 지금 3) 이상 이어서 안 읽힘)는 ::warning::과 실행 요약 한 단락만 남기고 실행은 성공이다
 #             (메일이 오지 않는다 — 실행 요약의 경고로 본다). 이어서 안 읽힌 채널은 이름과 판 수를 싣는다(채권 채널이 아니어도).
+#             다만 오래가는 채널 실패는 문턱에 '처음 닿은' 판에 한 번만 ::error::로 올린다(collect의 mail — evening_run.py why의
+#             MAIL_AT: 채권 그룹 채널 정확히 4판(평일 4판 — 주말을 끼면 달력 6일까지) · 어느 채널이든 정확히 10판(약 2주) · title·rewind가 정확히 5판). 정확히 같을
+#             때만이라 그다음 판부터는 다시 경고만이다 — 매일 같은 메일이 오지 않는다.
 #
 # 아침(daily.yml)과 같은 concurrency 그룹을 쓴다 — 두 워크플로가 동시에 커밋·배포하지 않게. 같은 그룹에서 기다리는 실행은 하나뿐이라
 # 새 실행이 오면 먼저 기다리던 실행이 취소될 수 있다. 그 빈자리와, 기다리던 push 실행이 main의 끝을 받지 못해 옛 커밋을 그대로
@@ -96,7 +99,7 @@ jobs:
       sha: ${{ steps.sha.outputs.sha }}
       skip: ${{ steps.dup.outputs.skip }}
     env:
-      MRC_SKIP_REAL_DATA: "1"   # 실자료 테스트는 문에서 뺀다(머리말 check) — publish의 봇 커밋 뒤에 경고만으로 돈다
+      MRC_SKIP_REAL_DATA: "1"   # 실자료 테스트는 문에서 뺀다(머리말 check) — publish의 봇 커밋 뒤에 돈다(공개를 막지 않고, 실패하면 메일)
     steps:
       # 다른 가지에서 내리기를 누르면 내리기 잡이 건너뛰어져 '성공'으로 보인다 — 아무것도 안 내린 채 조용히 끝나지 않게 여기서 멈춘다
       - name: 내리기는 main에서만
@@ -170,6 +173,7 @@ jobs:
       reasons: ${{ steps.why.outputs.reasons }}
       changed: ${{ steps.why.outputs.changed }}
       stale: ${{ steps.why.outputs.stale }}
+      mail: ${{ steps.why.outputs.mail }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -187,32 +191,20 @@ jobs:
         run: >-
           python scripts/evening/evening_run.py pipeline
           --work .work/evening --out _evening --data data --github-output "$GITHUB_OUTPUT" --event "$GITHUB_EVENT_NAME"
-      # 알림이 사유를 하나로 덮지 않게(2026-11-13~23 jk_bond가 제목 바뀜으로 10판 안 읽혔는데 사유는 empty_streak만 찍혔다) — 게시할
-      # 상태 파일(_evening/digest_status.json, 공개되는 것)에서 사유를 모두 모은다. 내보내는 것은 정해 둔 낱말 · 출처 목록에 있는 채널
-      # 이름(공개 data/sources.json의 handle) · 판 수뿐이다. 문턱은 조립과 같은 digest_rules.TH["fail_streak_alert"](지금 3)
+      # 알림이 사유를 하나로 덮지 않게 — 게시할 상태 파일(_evening/digest_status.json, 공개되는 것)에서 사유를 모두 모은다
+      # (evening_run.py why — 2026-11-29 인라인 코드를 옮겼다. 낱말 · 출처 목록에 있는 채널 이름 · 판 수만 내보낸다).
       #   reasons  short · broken · empty_streak · error · withdrawn 가운데 상태의 사유 + 채널 바뀜이 있으면 title · rewind
-      #   changed  제목 바뀜·글 번호 거꾸로인 채널(채널:코드)   stale  문턱 넘게 이어서 안 읽힌 채널(채널:판 수 — 채권 채널이 아니어도)
-      # 상태 파일이 없거나(판도 실패 상태도 못 만든 날) 못 읽으면 셋 다 비고, alert는 collect의 reason 하나로 알린다
+      #   changed  제목 바뀜·글 번호 거꾸로인 채널(채널:코드)   stale  fail_streak_alert판(지금 3) 이상 이어서 안 읽힌 채널(채널:판 수)
+      #   mail     오래가는 실패가 문턱에 처음 닿은 채널(채널:코드:판 수 — 채권 4판 · 모두 10판 · title·rewind 5판) — alert가 이 판에만 메일.
+      #            main의 data/digest_status.json에 같은 판 수로 이미 있으면(같은 판을 다시 돌린 실행) 싣지 않는다
+      # 상태 파일이 없거나(판도 실패 상태도 못 만든 날) 못 읽으면 넷 다 비고, alert는 collect의 reason 하나로 알린다
       - name: 알림 사유 모으기
         id: why
         if: always() && steps.run.outcome != 'skipped'
         continue-on-error: true
-        run: |
-          python - <<'PY'
-          import os, sys
-          sys.path.insert(0, os.path.join("scripts", "evening"))
-          import digest_rules as R
-          import digest_schema as S
-          st = S.validate_status(S.read_json(os.path.join("_evening", "digest_status.json")))
-          known = {c["handle"] for c in S.validate_sources(S.read_json(os.path.join("data", "sources.json")))["channels"]}
-          chans = [c for c in st["channels"] if c["ch"] in known]
-          changed = [f"{c['ch']}:{c['code']}" for c in chans if c["code"] in ("title", "rewind")]
-          stale = [f"{c['ch']}:{c['fail_streak']}" for c in chans if c["fail_streak"] >= R.TH["fail_streak_alert"]]
-          reasons = [] if st["reason"] == "ok" else [st["reason"]]
-          reasons += sorted({c.split(":")[1] for c in changed})
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-              f.write(f"reasons={' '.join(reasons)}\nchanged={' '.join(changed)}\nstale={' '.join(stale)}\n")
-          PY
+        run: >-
+          python scripts/evening/evening_run.py why
+          --status _evening/digest_status.json --previous data/digest_status.json --data data --github-output "$GITHUB_OUTPUT"
       # 게시할 때만 올린다(공개 저장소의 아티팩트는 로그인한 누구나 받는다) — 저녁판 파일 이름만 골라서, 하루만 둔다
       - name: 공개 JSON만 아티팩트로
         if: steps.run.outputs.publish == 'true' && vars.EVENING_ENABLED == 'true' && github.ref == 'refs/heads/main'
@@ -239,6 +231,7 @@ jobs:
     outputs:
       publish: ${{ steps.commit.outputs.publish }}
       sha: ${{ steps.commit.outputs.sha }}
+      realdata: ${{ steps.realdata.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -301,8 +294,9 @@ jobs:
           fi
           echo "publish=true" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"   # deploy가 배포할 커밋 — 위에서 검사한 봇 커밋(rebase로 딸려 온 커밋은 위 주석)
-      # check에서 뺀 실자료 테스트(저장소의 data/를 읽는 것) — 방금 올린 판까지 든 data/로 돈다. 경고만: 실패해도 커밋·배포는 그대로
-      - name: 실자료 테스트(경고만)
+      # check에서 뺀 실자료 테스트(저장소의 data/를 읽는 것) — 방금 올린 판까지 든 data/로 돈다. 실패해도 커밋·배포는 그대로이고
+      # (continue-on-error — 공개를 막지 않는다), 결과(realdata)를 alert가 받아 실행을 실패로 끝낸다(메일)
+      - name: 실자료 테스트(커밋 뒤 — 실패하면 메일)
         id: realdata
         if: steps.commit.outcome == 'success'
         continue-on-error: true
@@ -310,7 +304,7 @@ jobs:
         working-directory: scripts/evening
         run: |
           if ! python -m unittest test_digest_more.PublishedTest test_digest_picks.PublishedFileTest; then
-            echo "::warning::실자료 테스트 실패(경고만 — 커밋·배포는 그대로) — 새 data/가 테스트의 기대와 어긋난다. publish 잡의 이 단계 로그를 보고 다음 push 전에 고친다(check는 이 테스트를 건너뛴다)"
+            echo "::warning::실자료 테스트 실패(커밋·배포는 그대로 — alert가 실행을 실패로 끝낸다) — 새 data/가 테스트의 기대와 어긋난다. 테스트의 기대가 낡았는지 먼저 본다(check는 이 테스트를 건너뛴다)"
             exit 1
           fi
 
@@ -465,10 +459,12 @@ jobs:
 
   alert:
     needs: [collect, publish, pages_build, deploy]
-    # 수집이 알린 날 · 이어서 안 읽힌 채널이 있는 날(경고만) · 게시가 실패한 날 · Pages 올리기·배포가 실패한 날
+    # 수집이 알린 날 · 이어서 안 읽힌 채널이 있는 날(경고만, 문턱에 처음 닿은 판은 메일) · 게시가 실패한 날 · 봇 커밋 뒤 실자료
+    # 테스트가 실패한 날 · Pages 올리기·배포가 실패한 날
     if: >-
       always() &&
-      (needs.collect.outputs.alert == 'true' || needs.collect.outputs.stale != '' || needs.publish.result == 'failure' ||
+      (needs.collect.outputs.alert == 'true' || needs.collect.outputs.stale != '' || needs.collect.outputs.mail != '' ||
+       needs.publish.result == 'failure' || needs.publish.outputs.realdata == 'failure' ||
        needs.pages_build.result == 'failure' || needs.deploy.result == 'failure')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -480,13 +476,15 @@ jobs:
           REASONS: ${{ needs.collect.outputs.reasons }}
           CHANGED: ${{ needs.collect.outputs.changed }}
           STALE: ${{ needs.collect.outputs.stale }}
+          MAIL: ${{ needs.collect.outputs.mail }}
+          REALDATA: ${{ needs.publish.outputs.realdata }}
           STAGE: ${{ needs.collect.outputs.stage }}
           PUBLISH: ${{ needs.publish.result }}
           BUILD: ${{ needs.pages_build.result }}
           DEPLOY: ${{ needs.deploy.result }}
         run: |
-          # 사유를 모두 적는다. 판을 못 냈거나 반쯤 낸 것 · 게시 실패 · 배포 실패는 ::error::(실행 실패 — 메일), 정보성 사유는
-          # ::warning::(실행 성공). 둘 다 실행 요약에 한 단락씩 남긴다
+          # 사유를 모두 적는다. 판을 못 냈거나 반쯤 낸 것 · 게시 실패 · 실자료 테스트 실패 · 배포 실패 · 문턱에 처음 닿은 채널 실패는
+          # ::error::(실행 실패 — 메일), 정보성 사유는 ::warning::(실행 성공). 둘 다 실행 요약에 한 단락씩 남긴다
           fail=0
           bad() { echo "::error::$1"; printf -- '- 오류: %s\n' "$1" >> "$GITHUB_STEP_SUMMARY"; fail=1; }
           note() { echo "::warning::$1"; printf -- '- 경고: %s\n' "$1" >> "$GITHUB_STEP_SUMMARY"; }
@@ -518,6 +516,12 @@ jobs:
               *) bad "저녁판 실행 실패(단계: $STAGE) — 페이지는 직전 판과 실패 표시를 보여 준다. 원인은 collect 잡의 로그" ;;
             esac
           done
+          if [ -n "$MAIL" ]; then
+            bad "오래 안 읽힌 채널이 문턱에 처음 닿았다(채널:코드:판 수 — 채권 그룹 4판 · 어느 채널이든 10판 · 제목 바뀜·글 번호 거꾸로 5판, 이 판에 한 번만 메일): $MAIL — $out. title이면 collect 로그의 title_sha= 값을 data/sources.json에 옮기고, rewind면 한 판 동안 목록에서 뺐다가 되돌리고, 미리보기가 꺼졌으면 목록에서 뺀다. 그다음 판부터는 다시 경고만 남는다"
+          fi
+          if [ "$REALDATA" = "failure" ]; then
+            bad "봇 커밋 뒤 실자료 테스트 실패(test_digest_more.PublishedTest · test_digest_picks.PublishedFileTest) — 판은 이미 나갔고 공개는 그대로다. 테스트의 기대가 낡았는지 먼저 확인한다(2026-11-20 아침 쪽 사례는 테스트 오탐이었다). 새 data/가 정말 틀렸으면 그 판을 만든 코드를 고친다. 로그는 publish 잡의 실자료 테스트 단계"
+          fi
           if [ -n "$STALE" ]; then
             note "이어서 안 읽힌 채널(채널:판 수, 3판 이상 — digest_rules.py fail_streak_alert): $STALE — code는 data/digest_status.json. 미리보기가 꺼졌으면 목록에서 빼고, 제목이 바뀌었으면 title_sha=를 옮긴다"
           fi

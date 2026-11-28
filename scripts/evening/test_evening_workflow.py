@@ -16,9 +16,11 @@ PIN = re.compile(r"^[\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
 PATHS = ["scripts/evening/**", "site/evening.*", "data/sources.json", "data/calendar.json", ".github/workflows/evening.yml"]
 COLLECT_CRON, WATCH_CRON = "41 8 * * 1-5", "41 13 * * 1-5"
 ON = "vars.EVENING_ENABLED == 'true'"            # 켜는 스위치 — 변수가 없으면 꺼져 있다
-# 알림: 수집이 알린 날 · 이어서 안 읽힌 채널이 있는 날(경고만) · Pages 올리기·배포가 실패한 날
+# 알림: 수집이 알린 날 · 이어서 안 읽힌 채널이 있는 날(경고만) · 그 실패가 문턱에 처음 닿은 판(메일 한 번) · 게시 실패 ·
+# 봇 커밋 뒤 실자료 테스트 실패 · Pages 올리기·배포가 실패한 날
 ALERT_IF = ("always() && (needs.collect.outputs.alert == 'true' || needs.collect.outputs.stale != '' || "
-            "needs.publish.result == 'failure' || needs.pages_build.result == 'failure' || needs.deploy.result == 'failure')")
+            "needs.collect.outputs.mail != '' || needs.publish.result == 'failure' || needs.publish.outputs.realdata == 'failure' || "
+            "needs.pages_build.result == 'failure' || needs.deploy.result == 'failure')")
 
 
 def read(*parts):
@@ -331,6 +333,34 @@ class BoundaryTest(WorkflowCase):
             self.assertIn(f"            {reason}) ", job)
         for hint in ("title_sha=", "한 판 동안 목록에서", "오늘 안에 수동 실행"):          # 무엇을 하면 풀리는지 알림에 적는다
             self.assertIn(hint, job, hint)
+
+    def test_long_channel_failures_mail_once(self):
+        # 문턱에 처음 닿은 판(collect의 mail — evening_run.py why의 MAIL_AT)만 오류(메일), 그 밖의 이어서 안 읽힘은 경고만
+        job, collect = self.jobs["alert"], self.jobs["collect"]
+        self.assertIn("mail: ${{ steps.why.outputs.mail }}", collect)
+        self.assertIn("MAIL: ${{ needs.collect.outputs.mail }}", job)
+        self.assertRegex(job, r'if \[ -n "\$MAIL" \]; then\n\s+bad "오래 안 읽힌 채널이 문턱에 처음 닿았다[^"]*이 판에 한 번만 메일')
+        self.assertRegex(job, r'if \[ -n "\$STALE" \]; then\n\s+note "이어서 안 읽힌 채널')
+
+    def test_why_step_runs_the_script_instead_of_inline_code(self):
+        collect = self.jobs["collect"]
+        step = collect[collect.index("- name: 알림 사유 모으기"):collect.index("- name: 공개 JSON만 아티팩트로")]
+        self.assertIn("id: why", step)
+        self.assertIn("continue-on-error: true", step)
+        self.assertIn("if: always() && steps.run.outcome != 'skipped'", step)
+        (block,) = run_blocks(step)
+        self.assertEqual(" ".join(block.split()), "python scripts/evening/evening_run.py why --status _evening/digest_status.json "
+                                                  '--previous data/digest_status.json --data data --github-output "$GITHUB_OUTPUT"')
+        self.assertNotIn("python - <<", collect)                                  # 판단 코드는 테스트가 닿는 파일에만
+
+    def test_realdata_failure_mails_after_the_edition_is_out(self):
+        publish, job = self.jobs["publish"], self.jobs["alert"]
+        self.assertIn("realdata: ${{ steps.realdata.outcome }}", publish)
+        step = publish[publish.index("id: realdata"):]
+        self.assertIn("if: steps.commit.outcome == 'success'", step[:200])     # 봇 커밋 뒤 — 공개를 막지 않는다
+        self.assertIn("continue-on-error: true", step[:200])
+        self.assertIn("REALDATA: ${{ needs.publish.outputs.realdata }}", job)
+        self.assertRegex(job, r'if \[ "\$REALDATA" = "failure" \]; then\n\s+bad "봇 커밋 뒤 실자료 테스트 실패[^"]*테스트의 기대가 낡았는지 먼저 확인')
 
 
 class ShellTest(WorkflowCase):

@@ -186,7 +186,7 @@ class CommandMirrorTest(unittest.TestCase):
     def test_realdata_commands_are_the_warning_steps(self):
         for gate, wf in ((RC.MORNING, "daily.yml"), (RC.EVENING, "evening.yml")):
             text = read(".github", "workflows", wf)
-            step = text[text.index("name: 실자료 테스트(경고만)"):][:900]
+            step = text[text.index("name: 실자료 테스트(커밋 뒤 — 실패하면 메일)"):][:900]   # 2026-11-29부터 실패하면 alert가 메일(공개는 막지 않음)
             cwd, tests = RC.REALDATA[gate]
             self.assertIn(f"working-directory: {cwd}\n", step, wf)
             self.assertIn("python -m unittest " + " ".join(tests) + ";", step, wf)

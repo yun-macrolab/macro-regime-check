@@ -7,7 +7,8 @@
 #           data/status.json에서 rebase 충돌을 낸다 — 2026-11-10 점검 shell-06).
 #           저장소의 data/를 읽는 실자료 테스트(test_ledger_build·test_timeline_build의 RealDataTest)는 여기서 건너뛴다
 #           (잡 환경 MRC_SKIP_REAL_DATA=1 — 개수는 그대로, 'skipped'로 센다). 봇의 자료 커밋 하나가 다음 예약 실행의 문을 막지 않게
-#           (2026-11-20 push 2건이 RealDataTest에서 멈췄다). 같은 테스트는 update의 봇 커밋 뒤에 '경고만'으로 돈다. 로컬·PC 훅은 변수가
+#           (2026-11-20 push 2건이 RealDataTest에서 멈췄다). 같은 테스트는 update의 봇 커밋 뒤에 돈다(공개를 막지 않고, 실패하면 alert가
+#           메일). 로컬·PC 훅은 변수가
 #           없으니 지금처럼 돈다.
 #           예약 실행만: 오늘 판이 이미 main에 있으면(data/status.json이 ok이고, data_date가 오늘(UTC — regime_check가 쓰는 날짜)이며,
 #           last_success가 지금 이전의 마지막 예약 시각(UTC 월~금 22:17 — site/index.html의 lastScheduledRun과 같은 규칙, 여유 시간 0)
@@ -70,7 +71,13 @@
 #           실패하면 알림(alert)에 넣는다.
 #           봇 커밋의 push가 밀리면(pull --rebase와 push 사이에 main에 새 커밋 — non-fast-forward) 5초 쉬고 한 번만 다시 rebase·push한다.
 #           rebase로 main의 새 커밋을 받은 때는(처음·재시도 모두) push 전에 최종 트리로 공개 전 검사를 다시 돌고, 걸리면 push하지 않는다.
-#           봇 커밋 뒤에 실자료 테스트를 '경고만'으로 돈다(check에서 뺀 것 — 실패하면 ::warning::, 실행은 그대로).
+#           봇 커밋 뒤에 실자료 테스트를 돈다(check에서 뺀 것). 커밋·배포는 이미 끝나 공개를 막지 않고, 실패하면 결과(realdata)를
+#           alert가 받아 실행을 실패로 끝낸다(메일 — 2026-11-29. 6e10fde부터 그때까지는 ::warning::만 남아 실패해도 메일이 없었다).
+#           참고 카드 수신 상태 점검(ref_health.py, 2026-11-29)은 '상태 기록' 바로 뒤에 돈다. 요청·쓰기 없이 data/*.json의 칸별
+#           failed_since만 읽어, 오래가는 실패가 문턱(일간·주간 7일 · 월간·분기 40일)에 처음 닿은 예약 실행 한 번 · 설정·비밀값 사유(SEC
+#           연락처 미설정 no_ua · leak)의 첫 예약 실행 · 월요일 예약의 요약(문턱을 넘은 칸 모두)에만 ref_alert=1을 잡 출력으로 올린다.
+#           날짜는 실행 날짜가 아니라 예약 시각(UTC 월~금 22:17)의 날짜로 센다 — 늦게 돌아 자정을 넘어도 두 번 올리거나 건너뛰지 않게,
+#           주말에 떨어진 문턱은 월요일 예약이 맡는다. 매일 같은 메일이 오지 않게 — 짧은 실패는 화면의 '받지 못함'과 실행 요약 표로만 본다.
 #   pages_build  data/·site/만 조립해 Pages 아티팩트로 올린다. 스크립트·원자료(.work/)는 배포하지 않는다. 권한은 읽기뿐.
 #           push 실행은 조립 직전에 main의 끝을 다시 받아, 그사이 main이 그 커밋보다 앞서 나갔으면 올리기·배포를 건너뛴다(2026-11-04 검토
 #           push-4) — 같은 그룹에서 기다리던 push 실행이 예약 실행이 방금 배포한 봇 커밋(아침 자료) 뒤에 옛 커밋을 다시 배포하지 않게.
@@ -78,8 +85,9 @@
 #   deploy  pages_build가 올린 아티팩트를 배포만 한다(Pages·OIDC 권한과 github-pages 환경은 이 잡에만). 올리기와 배포를 다른 잡으로
 #           나눈 것은 같은 잡에서 올린 0.3~0.5초 뒤 배포가 아티팩트 목록을 비어 있게 읽어 실패했기 때문이다(2026-11-24·25 세 번 —
 #           actions/deploy-pages#451과 같은 꼴). 첫 배포가 실패하면 30초 쉬고 한 번만 다시 배포하고, 그것도 실패하면 잡이 실패한다.
-#   alert   수집·생성·그래프·국고채 참고 자료·한국 시장 자료가 실패한 날, 그리고 Pages 올리기·배포가 실패한 날(push 실행 포함 — 사이트는
-#           직전 판으로 남는다)은 마지막에 실행을 실패로 끝내 GitHub 알림 메일을 받는다.
+#   alert   수집·생성·그래프·국고채 참고 자료·한국 시장 자료가 실패한 날, 봇 커밋 뒤 실자료 테스트가 실패한 날, 그리고 Pages
+#           올리기·배포가 실패한 날(push 실행 포함 — 사이트는 직전 판으로 남는다)은 마지막에 실행을 실패로 끝내 GitHub 알림 메일을 받는다.
+#           참고 카드 수신 상태(ref_alert)는 예약 실행에서만 메일로 올린다 — 수동 실행은 점검 단계의 ::warning::만 남는다.
 #
 # 원자료 캐시(actions/cache)는 쓰지 않는다 — 재배포가 제한된 시리즈(S&P·ICE·Moody's) 원값이 러너 밖에 남지 않게.
 # 캐시가 없으면 FRED가 일부 시리즈만 실패한 날 그 값은 비고(2개까지 허용), 3개 이상이면 그날은 기록하지 않는다.
@@ -109,7 +117,7 @@ jobs:
       sha: ${{ steps.sha.outputs.sha }}
       skip: ${{ steps.dup.outputs.skip }}
     env:
-      MRC_SKIP_REAL_DATA: "1"   # 실자료 테스트는 문에서 뺀다(머리말 check) — update의 봇 커밋 뒤에 경고만으로 돈다
+      MRC_SKIP_REAL_DATA: "1"   # 실자료 테스트는 문에서 뺀다(머리말 check) — update의 봇 커밋 뒤에 돈다(공개를 막지 않고, 실패하면 메일)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -185,7 +193,7 @@ jobs:
     # main에서만(다른 브랜치 커밋이 main에 밀려 오르지 않게). skip: 머리말 check
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.check.outputs.skip != 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 42        # 참고 자료 단계 제한의 합(기록 장부 1 + 국고채 2 + 수급 2 + TIC 2 + AI 2 + SEC 2 + 신용 2 + 지준 2 + 연준 재무상태표 2 + 기간 프리미엄 2 + CDS 2 + 국채–OIS 2 + 유가 2 + 달러·기대인플레이션·성장·금융 여건 2 + 판단 격자 2 + 판단 연표 2 + 한국 4 + 실자료 테스트 2 = 37분)과 수집 — 넘치면 상태·커밋·배포가 다 빠진다(2026-11-18 기록 장부 1분을 더한 데 이어 같은 날 판단 격자 2분을 더하며 32분에서 34분, 2026-11-19 판단 연표 2분을 더하며 36분, 같은 날 재무부 TIC 2분을 더하며 38분, 2026-11-28 봇 커밋 뒤 실자료 테스트(경고만) 2분과 달러·기대인플레이션·성장·금융 여건 2분을 더하며 42분 — 수집·생성 몫 5분이 남는다)
+    timeout-minutes: 43        # 참고 자료 단계 제한의 합(기록 장부 1 + 국고채 2 + 수급 2 + TIC 2 + AI 2 + SEC 2 + 신용 2 + 지준 2 + 연준 재무상태표 2 + 기간 프리미엄 2 + CDS 2 + 국채–OIS 2 + 유가 2 + 달러·기대인플레이션·성장·금융 여건 2 + 판단 격자 2 + 판단 연표 2 + 한국 4 + 참고 카드 상태 점검 1 + 실자료 테스트 2 = 38분)과 수집 — 넘치면 상태·커밋·배포가 다 빠진다(2026-11-18 기록 장부 1분을 더한 데 이어 같은 날 판단 격자 2분을 더하며 32분에서 34분, 2026-11-19 판단 연표 2분을 더하며 36분, 같은 날 재무부 TIC 2분을 더하며 38분, 2026-11-28 봇 커밋 뒤 실자료 테스트 2분과 달러·기대인플레이션·성장·금융 여건 2분을 더하며 42분, 2026-11-29 참고 카드 상태 점검 1분을 더하며 43분 — 수집·생성 몫 5분이 남는다)
     permissions:
       contents: write   # 봇이 data/를 커밋한다
     outputs:
@@ -195,6 +203,9 @@ jobs:
       korea: ${{ steps.korea_finish.outputs.ok == 'true' && 'success' || 'failure' }}
       publish: ${{ steps.commit.outputs.publish }}
       sha: ${{ steps.commit.outputs.sha }}
+      ref_alert: ${{ steps.ref.outputs.ref_alert }}       # 참고 카드 수신 상태 — 1이면 올릴 칸이 있다(메일은 예약 실행에서만)
+      ref_summary: ${{ steps.ref.outputs.ref_summary }}   # 카드.칸:사유:일수d 목록(키·코드·일수만)
+      realdata: ${{ steps.realdata.outcome }}             # 봇 커밋 뒤 실자료 테스트 — failure면 alert가 메일
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -358,6 +369,13 @@ jobs:
           mkdir -p data
           python scripts/write_status.py --fetch "$FETCH" --render "$RENDER"
           echo "ok=$(python -c 'import json; print(str(json.load(open("data/status.json"))["ok"]).lower())')" >> "$GITHUB_OUTPUT"
+      # 참고 카드 수신 상태 — data/*.json의 칸별 failed_since만 읽는다(요청·쓰기 없음). 문턱에 처음 닿은 예약 · 설정 사유 첫 예약 · 월요일
+      # 요약에만 ref_alert=1(머리말 update). 출력은 카드 키·칸 키·사유 코드·일수뿐, 표는 실행 요약에. 실패해도 갱신은 그대로
+      - name: 참고 카드 수신 상태 점검
+        id: ref
+        continue-on-error: true
+        timeout-minutes: 1
+        run: python scripts/ref_health.py --event "$GITHUB_EVENT_NAME"
       - name: notes 받기
         run: git fetch --quiet origin '+refs/notes/*:refs/notes/*'
       - name: 공개 전 검사(새 산출물 포함)
@@ -402,8 +420,9 @@ jobs:
           fi
           echo "publish=true" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"   # deploy가 배포할 커밋 — 위에서 검사한 봇 커밋(rebase로 딸려 온 커밋은 위 주석)
-      # check에서 뺀 실자료 테스트(저장소의 data/를 읽는 것) — 봇 커밋까지 마친 새 산출물로 돈다. 경고만: 실패해도 커밋·배포는 그대로
-      - name: 실자료 테스트(경고만)
+      # check에서 뺀 실자료 테스트(저장소의 data/를 읽는 것) — 봇 커밋까지 마친 새 산출물로 돈다. 실패해도 커밋·배포는 그대로이고
+      # (continue-on-error — 공개를 막지 않는다), 결과(realdata)를 alert가 받아 실행을 실패로 끝낸다(메일)
+      - name: 실자료 테스트(커밋 뒤 — 실패하면 메일)
         id: realdata
         if: steps.commit.outcome == 'success'
         continue-on-error: true
@@ -411,7 +430,7 @@ jobs:
         working-directory: scripts
         run: |
           if ! python -m unittest test_ledger_build.RealDataTest test_timeline_build.RealDataTest; then
-            echo "::warning::실자료 테스트 실패(경고만 — 커밋·배포는 그대로) — 새 data/가 테스트의 기대와 어긋난다. update 잡의 이 단계 로그를 보고 다음 push 전에 고친다(push 실행의 check는 이 테스트를 건너뛴다)"
+            echo "::warning::실자료 테스트 실패(커밋·배포는 그대로 — alert가 실행을 실패로 끝낸다) — 새 data/가 테스트의 기대와 어긋난다. 테스트의 기대가 낡았는지 먼저 본다(push 실행의 check는 이 테스트를 건너뛴다)"
             exit 1
           fi
 
@@ -493,7 +512,9 @@ jobs:
       (needs.pages_build.result == 'failure' || needs.deploy.result == 'failure' ||
        (needs.update.result == 'success' &&
         (needs.update.outputs.ok != 'true' || needs.update.outputs.charts == 'failure' ||
-         needs.update.outputs.ktb == 'failure' || needs.update.outputs.korea == 'failure')))
+         needs.update.outputs.ktb == 'failure' || needs.update.outputs.korea == 'failure' ||
+         needs.update.outputs.realdata == 'failure' ||
+         (github.event_name == 'schedule' && needs.update.outputs.ref_alert == '1'))))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -504,6 +525,10 @@ jobs:
           CHARTS: ${{ needs.update.outputs.charts }}
           KTB: ${{ needs.update.outputs.ktb }}
           KOREA: ${{ needs.update.outputs.korea }}
+          REALDATA: ${{ needs.update.outputs.realdata }}
+          REF_ALERT: ${{ needs.update.outputs.ref_alert }}
+          REF_SUMMARY: ${{ needs.update.outputs.ref_summary }}
+          EVENT: ${{ github.event_name }}
           BUILD: ${{ needs.pages_build.result }}
           DEPLOY: ${{ needs.deploy.result }}
         run: |
@@ -524,5 +549,12 @@ jobs:
           fi
           if [ "$CHARTS" = "failure" ]; then
             echo "::error::그래프 자료 생성 실패 — 페이지는 직전 그래프와 기준일 안내를 보여 준다. 원인은 update 잡의 그래프 단계 로그"
+          fi
+          if [ "$REALDATA" = "failure" ]; then
+            echo "::error::봇 커밋 뒤 실자료 테스트 실패(RealDataTest) — 커밋·배포는 이미 끝나 공개는 그대로다. 테스트의 기대가 낡았는지 먼저 확인한다(2026-11-20 사례는 테스트 오탐이었다). 새 data/가 정말 틀렸으면 그 자료를 만든 단계를 고친다. 로그는 update 잡의 실자료 테스트 단계"
+          fi
+          # 예약 실행에서만 — 수동 실행은 점검 단계의 경고 줄뿐(메일 없음). 문턱 첫 예약 · 설정 사유 첫 예약 · 월요일 요약에만 1이라 매일 같은 메일이 아니다
+          if [ "$EVENT" = "schedule" ] && [ "$REF_ALERT" = "1" ]; then
+            echo "::error::참고 카드가 오래 받지 못함(카드.칸:사유:일수 — 일간·주간 7일 · 월간 40일 문턱에 처음 닿은 예약 실행, 연락처 비밀값 같은 설정 사유의 첫 예약, 월요일 요약에만 메일): $REF_SUMMARY — 화면은 직전 값과 '받지 못함'을 보여 준다. 표는 update 잡의 실행 요약, 원인은 그 카드 단계의 로그. no_ua면 SEC_USER_AGENT 비밀값을 넣는다"
           fi
           exit 1
