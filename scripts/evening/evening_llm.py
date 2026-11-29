@@ -34,6 +34,13 @@ PC가 꺼졌거나 로그인이 만료됐거나 검사에 걸린 날은 문장 �
             (--model로 바꾼다). 실제로 답한 모델(result의 modelUsage — 출력 토큰이 가장 많은 것, 없으면 init의 model)이 다르면 로그에
             remap=1을 남기고 판은 그대로 쓴다. 파일의 model 칸에는 실제 모델을 적는다.
           · 답은 JSON 객체 하나: {항목 key: 문장 | null}. 그 꼴이 아니면 답 전체를 버린다.
+  열쇠    사용자 환경 변수 RUNTIME_KEY_VAR(MRC_CLAUDE_API_KEY)가 비어 있지 않으면 그 값을 claude의 ANTHROPIC_API_KEY로만 넘긴다(전용 이름
+          자체는 넘기지 않는다 — claude_env). -p에서는 그 키가 구독 로그인보다 앞선다(공식 문서 authentication의 우선순위: ANTHROPIC_API_KEY는
+          "In non-interactive mode (-p), the key is always used when present"). 그러면 이 호출만 Console API 과금으로 돌고, 변수를 지우면
+          구독 로그인(~/.claude/.credentials.json)으로 돌아간다. 사용자 셸에 우연히 있는 ANTHROPIC_API_KEY는 여전히 넘기지 않는다(ENV_KEEP에
+          없다). 점검 · 본 호출마다 init의 apiKeySource를 key로 가른다(api = "ANTHROPIC_API_KEY", login = 문서의 그 밖의 값, ? = 모르는 값).
+          전용 변수가 있는데 key가 api가 아니면 Ask("account") — 분리하려 했는데 구독(또는 다른 자격)으로 돈 것이니 원문을 건네지 않고
+          멈춘다(점검 호출에서 걸린다 — fail-closed). 변수가 없으면 key는 기록만 한다. 키 값은 로그 · 오류 · 파일 어디에도 싣지 않는다.
   검사    문장마다 digest_picks.fact_code — 꼴 · 금지 낱말 · 베낌 · 숫자 대조 · 낱말 · 이름. 걸린 문장은 그 문장만 빠지고 사유별 개수만 남는다.
   한 단락 실린 문장이 overview_items_min개 이상이면 본 호출을 한 번 더 한다(summarize): 건네는 것은 실린 문장과 규칙판의 낱말 · 숫자 ·
           곳 수뿐이고(채널 글을 다시 읽지도 건네지도 않는다), 답 {"overview": 단락 | null}은 digest_picks.overview_code의 같은 여섯 검사를
@@ -59,13 +66,15 @@ PC가 꺼졌거나 로그인이 만료됐거나 검사에 걸린 날은 문장 �
   문장과 원문은 로그 · 표준 출력에 쓰지 않고, 예외는 종류 이름만 남긴다. ctx = 점검 호출에 실린 입력 토큰(맥락 상한을 정할 때 본다 —
   본 호출이 상한에 걸렸으면 그 셈은 ctx_ask). cli = claude의 판(init의 claude_code_version, 모르면 ?), effort = init의 effort 칸
   (--effort medium이 실제로 적용됐는지 — 칸이 없으면 ?), model = 실제로 답한 모델(모르면 ?),
-  remap=1 = 실제 모델이 부른 모델과 달랐다(판은 그대로 썼다) — 이 넷은 make 줄의 맨 끝(claude를 불렀을 때만). 판이 바뀌면 점검 ctx를
+  remap=1 = 실제 모델이 부른 모델과 달랐다(판은 그대로 썼다), key = 쓴 자격(init의 apiKeySource — api · login · ?) — 이 다섯은
+  make 줄의 맨 끝(claude를 불렀을 때만 — key가 맨 뒤). 판이 바뀌면 점검 ctx를
   다시 잰다(digest_rules의 측정 주석). why = code 바로 뒤(아래).
   make 줄은 push를 했으면 code= 뒤에 push_s=걸린 초(다시 한 것까지 합한 정수 — pre-push 훅의 전체 기록 검사가 느는 추세를 본다). 멈춘 줄 ·
   예상하지 못한 실패(code=error) 줄에도 붙는다.
   run의 switch: on · off · unread, dispatch: skip(--dispatch 없음) · off(때가 아니거나 꺼져 있음) · ok · failed · timeout · error
   code: ok · unread(글을 하나도 못 받음) · tools(격리가 깨짐) · context(물음 말고 다른 것이 모델에게 실림) · tool_use · stream · result ·
-        exit(claude가 0이 아닌 값으로 끝남) · timeout · missing(claude 없음) · json(답이 JSON이 아님) · error,
+        exit(claude가 0이 아닌 값으로 끝남) · timeout · missing(claude 없음) · json(답이 JSON이 아님) · error ·
+        account(MRC_CLAUDE_API_KEY가 있는데 API 키로 돌지 않음 — 원문을 건네지 않았다),
         그리고 picks_push의 사유(switch · dirty · scope · head · blind · commits · moved · push …)
   why: exit · result · timeout의 하위 사유 — 사건의 닫힌 낱말과 HTTP 상태로만 가른다(표준오류 · 글의 문구는 보지 않는다 — 판마다 바뀐다).
         auth(authentication_failed · oauth_org_not_allowed · cloud_credential_error · 401 · 403) · limit(rate_limit · 429 · 한도 거부) ·
@@ -132,6 +141,15 @@ ENV_KEEP = frozenset((
     "USERNAME", "USER", "USERDOMAIN", "COMPUTERNAME", "OS", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "LANG", "LC_ALL", "TZ",
     "SHELL", "TERM", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS",
     "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CODE_OAUTH_TOKEN"))      # 마지막은 claude 자신의 로그인(setup-token을 쓸 때)
+# 이 작업만 Console API 키로 돌리는 전용 사용자 환경 변수(2026-11-29) — 값이 있으면 claude에게 KEY_ENV로만 넘긴다(이 이름은 넘기지 않는다).
+# 없으면 지금과 같다(구독 로그인). KEY_ENV는 ENV_KEEP에 넣지 않는다 — 사용자 셸에 우연히 있는 키가 새지 않게
+RUNTIME_KEY_VAR = "MRC_CLAUDE_API_KEY"
+KEY_ENV = "ANTHROPIC_API_KEY"
+# init의 apiKeySource(Agent SDK 문서의 ApiKeySource) → 로그의 key=. 환경 변수의 키를 썼다는 값은 KEY_ENV와 같은 글자 하나뿐이다.
+# 그 밖에 문서에 있는 값은 login(구독 · /login이 둔 키 · apiKeyHelper · 없음 등 — 이 변수의 키가 아니다), 모르는 값은 ?
+# 문서상 CLI가 실제로 알리는 값은 ANTHROPIC_API_KEY · apiKeyHelper · /login managed key · none 넷이다. user 이하 다섯은 옛 코드 호환으로만 형에 남은 값
+KEY_LOGIN = ("apiKeyHelper", "/login managed key", "none", "user", "project", "org", "temporary", "oauth")
+KEYS = ("api", "login", "?")
 SAVED_PAGES = range(1, 10)
 EMPTY_OVERRIDES = {"schema": S.SCHEMA, "withdraw": False, "hide_ids": [], "hide_channels": []}
 RULES = """아래 '자료' 경계 안에는 채권 시장 글이 항목별로 들어 있다. 항목마다, 그 글들이 함께 전하는 사실을 처음 보는 사람이 읽고
@@ -322,10 +340,25 @@ def overview_prompt(rows, mark):
         + f"\n<<<자료 {mark} 끝>>>\n" + CLOSING
 
 
+def runtime_key(environ):
+    """전용 변수(RUNTIME_KEY_VAR — 이름의 대소문자는 가리지 않는다)의 값, 앞뒤 공백을 뗀 것 | None(없거나 비었다)."""
+    for k, v in environ.items():
+        if k.upper() == RUNTIME_KEY_VAR and isinstance(v, str) and v.strip():
+            return v.strip()
+    return None
+
+
 def claude_env(environ):
-    """claude에게 넘길 환경 변수 — 실행에 꼭 필요한 것만(허용 목록) + 늘 켜는 것(ENV_SET). GH_ · GITHUB_ · TELEGRAM · 다른 도구의 토큰 ·
-    이 세션의 표식은 가지 않는다."""
-    return {**{k: v for k, v in environ.items() if k.upper() in ENV_KEEP}, **ENV_SET}
+    """claude에게 넘길 환경 변수 — 실행에 꼭 필요한 것만(허용 목록) + 전용 변수가 있으면 그 값을 KEY_ENV로 + 늘 켜는 것(ENV_SET).
+    GH_ · GITHUB_ · TELEGRAM · 다른 도구의 토큰 · 이 세션의 표식 · 셸에 있던 ANTHROPIC_API_KEY · 전용 변수의 이름은 가지 않는다."""
+    key = runtime_key(environ)
+    return {**{k: v for k, v in environ.items() if k.upper() in ENV_KEEP}, **({KEY_ENV: key} if key else {}), **ENV_SET}
+
+
+def key_of(init):
+    """init 사건의 apiKeySource → api(환경 변수의 키) · login(문서의 그 밖의 값) · ?(칸이 없거나 모르는 값)."""
+    src = init.get("apiKeySource")
+    return "api" if src == KEY_ENV else "login" if src in KEY_LOGIN else "?"
 
 
 def find_claude(given_path=None):
@@ -467,7 +500,7 @@ def answered_by(done, init):
     return model if isinstance(model, str) and K.MODEL_RE.fullmatch(model) else None
 
 
-def _judge(events, limit, floor=0, want=None, meta=None):
+def _judge(events, limit, floor=0, want=None, meta=None, environ=None):
     """사건들 → (마지막 답, 실제 모델 이름 | None, 입력 토큰). 도구 · MCP · 스킬 · 슬래시 명령 · 밖에서 온 플러그인이 하나라도 보였거나
     훅 · 플러그인 설치 사건이 있었거나(tools — 안전 모드에서는 돌면 안 된다) 도구 호출이 있었거나(tool_use) 모델에게 실린 입력이
     limit 토큰을 넘거나 floor 토큰에 못 미치면(context — 물음 말고 다른 것이 실렸거나, 셈의 칸이 바뀌어 적게 센다) 답을 쓰지 않는다.
@@ -475,7 +508,9 @@ def _judge(events, limit, floor=0, want=None, meta=None):
     훅 사건이 없다고 훅이 돌지 않았다는 뜻은 아니다(-p는 시작 훅의 사건만 싣는다 — 훅을 끄는 것은 --safe-mode).
     meta(dict)를 주면 로그에 남길 cli(init의 claude_code_version, 꼴이 아니면 '?') · effort(init의 effort, EFFORTS가 아니면 '?' —
     EFFORT와 달라도 기록만 한다) · model(실제 모델, 없으면 '?')을 적고, 실제 모델이
-    want와 다르면 remap=1을 적는다(판은 그대로 쓴다 — fail-open). 이름 끝의 [1m] 같은 꼬리는 견주지 않는다."""
+    want와 다르면 remap=1을 적는다(판은 그대로 쓴다 — fail-open). 이름 끝의 [1m] 같은 꼬리는 견주지 않는다.
+    key(init의 apiKeySource — key_of)도 meta에 적는다. 전용 변수(RUNTIME_KEY_VAR — environ, 없으면 os.environ)가 있는데 key가 api가
+    아니면 Ask("account") — meta가 없어도(fi_weekly) 멈춘다(fail-closed: 점검 호출에서 걸려 원문을 건네지 않는다)."""
     inits = [e for e in events if e.get("type") == "system" and e.get("subtype") == "init"]
     if not inits or any(type(e.get(k)) is not list or e[k] for e in inits for k in ISOLATED) or not all(map(_builtin, inits)):
         raise Ask("tools")
@@ -485,6 +520,11 @@ def _judge(events, limit, floor=0, want=None, meta=None):
         cli, effort = inits[-1].get("claude_code_version"), inits[-1].get("effort")
         meta["cli"] = cli if isinstance(cli, str) and _VERSION.fullmatch(cli) else "?"
         meta["effort"] = effort if effort in EFFORTS else "?"
+    key = key_of(inits[-1])
+    if meta is not None:
+        meta["key"] = key
+    if key != "api" and runtime_key(os.environ if environ is None else environ):
+        raise Ask("account")
     used = sum(b.get("type") not in QUIET for e in events if e.get("type") == "assistant" for b in _blocks(e)) \
         + sum(b.get("type") == "tool_result" for e in events if e.get("type") == "user" for b in _blocks(e))
     if used:
@@ -609,7 +649,7 @@ def _switch(a, io, repo):
 def _make(a, io, repo, at, seen, spent=None, meta=None):
     """고르기 → 점검 · 받기 → 묻기 → 검사 → 쓰기(→ 올리기) → 결과 낱말(same · off · dry · skip · pushed). seen에 로그에 남길 개수를 쌓는다.
     스위치가 꺼져 있으면 고르지도 읽지도 묻지도 않는다 — 올라가 있는 문장이 있을 때만 빈 층으로 바꿔 올린다.
-    meta에는 claude의 판 · 실제 모델 · 바뀜(cli · model · remap)을 쌓는다(로그 줄의 맨 끝)."""
+    meta에는 claude의 판 · 실제 모델 · 바뀜 · 자격(cli · model · remap · key)을 쌓는다(로그 줄의 맨 끝)."""
     data, work = os.path.join(repo, "data"), os.path.join(repo, ".work", "evening")
     sources = S.validate_sources(S.read_json(os.path.join(data, "sources.json")))
     digest = S.validate_digest(S.read_json(os.path.join(data, "digest.json")), sources)
@@ -653,16 +693,21 @@ def make(a, io):
     except Ask as e:
         # 점검 호출이 통과한 뒤(ctx가 있다) 본 호출이 맥락 상한에 걸렸으면 그 셈은 ctx_ask로(ctx를 덮지 않는다)
         n = {} if e.n is None else {"ctx_ask" if "ctx" in seen else "ctx": e.n}
-        note(log_path(a), at, "make", **{**seen, **n}, code=e.code, **({} if e.why is None else {"why": e.why}), **meta)
+        note(log_path(a), at, "make", **{**seen, **n}, code=e.code, **({} if e.why is None else {"why": e.why}), **_tail(meta))
         return 2
     except P.Stop as e:
-        note(log_path(a), at, "make", **seen, result=e.code, code=e.code, **_pushed(spent), **meta)
+        note(log_path(a), at, "make", **seen, result=e.code, code=e.code, **_pushed(spent), **_tail(meta))
         return 2
     except Exception as e:                             # 예상하지 못한 실패 — main의 줄과 같은 꼴에 push_s만 더한다(push 뒤에 났을 수 있다)
         note(log_path(a), at, "make", code="error", kind=type(e).__name__, **_pushed(spent))
         return 1
-    note(log_path(a), at, "make", **seen, result=result, code="ok", **_pushed(spent), **meta)
+    note(log_path(a), at, "make", **seen, result=result, code="ok", **_pushed(spent), **_tail(meta))
     return 0
+
+
+def _tail(meta):
+    """make 줄 끝의 claude 칸들 — key를 맨 뒤로(cli · effort · model · remap · key)."""
+    return {**{k: v for k, v in meta.items() if k != "key"}, **({"key": meta["key"]} if "key" in meta else {})}
 
 
 def _pushed(spent):
@@ -674,12 +719,14 @@ def _pushed(spent):
 
 def note(log, at, name, **facts):
     """로그 한 줄(표준 출력에도) — 개수 · 날짜 · 코드뿐이다. 정해 둔 꼴이 아닌 값은 가린다(문장 · 원문이 실수로라도 실리지 않게).
-    cli는 판의 꼴(숫자.숫자.숫자), model은 모델 이름의 꼴(MODEL_RE)만, effort는 EFFORTS의 낱말만, 모르면 '?'."""
+    cli는 판의 꼴(숫자.숫자.숫자), model은 모델 이름의 꼴(MODEL_RE)만, effort는 EFFORTS의 낱말만, key는 KEYS의 낱말만, 모르면 '?'."""
     def show(k, v):
         if type(v) in (int, bool):
             return str(v).lower()
         if k == "effort":
             return v if v == "?" or v in EFFORTS else "(hidden)"
+        if k == "key":
+            return v if v in KEYS else "(hidden)"
         if k in ("cli", "model"):
             ok = isinstance(v, str) and (v == "?" or (_VERSION if k == "cli" else K.MODEL_RE).fullmatch(v))
             return v if ok else "(hidden)"

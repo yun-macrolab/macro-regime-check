@@ -21,6 +21,7 @@ import types
 import unittest
 import urllib.error
 from contextlib import redirect_stdout
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -38,6 +39,20 @@ KST = datetime.timezone(datetime.timedelta(hours=9))
 PATH = "data/fi_weekly.json"
 NEW, MOD = f"?? {PATH}\n", f" M {PATH}\n"
 CANARY = "카나리아요약zq"                     # 요약 글 — 로그 · 출력 어디에도 나오면 안 된다
+FAKE_KEY = "fake-runtime-key-canary-fiq8ee"     # 전용 변수에 둘 가짜 키 — 로그 · 출력 · 파일 어디에도 나오면 안 된다
+
+
+def setUpModule():
+    """이 PC에 전용 변수(MRC_CLAUDE_API_KEY)를 두었어도 테스트는 없는 것으로 돈다 — 있을 때는 그 테스트가 가짜 값으로 따로 둔다."""
+    global _ENV
+    _ENV = mock.patch.dict(os.environ)
+    _ENV.start()
+    for k in [k for k in os.environ if k.upper() == L.RUNTIME_KEY_VAR]:
+        del os.environ[k]
+
+
+def tearDownModule():
+    _ENV.stop()
 
 
 # ---------- 지어낸 보고서 ----------
@@ -342,9 +357,11 @@ def pages_of(table=None):
 
 class Claude:
     """가짜 claude — 점검 호출에는 짧은 답, 본 호출에는 answer, 고쳐 쓰기 호출에는 repair(없으면 answer)를 JSON으로. 물은 보고서만 답한다.
-    repair_code = 고쳐 쓰기 호출만의 종료코드. 부른 명령 · 표준입력을 적는다."""
+    repair_code = 고쳐 쓰기 호출만의 종료코드. 부른 명령 · 표준입력을 적는다. init의 apiKeySource는 key_source(없으면 실제 CLI처럼 받은
+    환경에 ANTHROPIC_API_KEY가 있으면 그것, 없으면 none)."""
 
-    def __init__(self, answer=None, code=0, tools=(), tool_use=False, repair=None, repair_code=0):
+    def __init__(self, answer=None, code=0, tools=(), tool_use=False, repair=None, repair_code=0, key_source=None):
+        self.key_source = key_source
         self.answer = {"kis": KIS_GOOD, "kap": KAP_GOOD} if answer is None else answer
         self.code, self.tools, self.tool_use, self.calls = code, list(tools), tool_use, []
         self.repair, self.repair_code = repair, repair_code
@@ -359,7 +376,8 @@ class Claude:
         ans = '{"ok":true}' if probe else answer if isinstance(answer, str) else json.dumps(
             {k: v for k, v in answer.items() if k in asked}, ensure_ascii=False)
         init = {"type": "system", "subtype": "init", "tools": self.tools, "mcp_servers": [], "skills": [], "slash_commands": [],
-                "model": "claude-fx-1"}
+                "model": "claude-fx-1",
+                "apiKeySource": self.key_source or ("ANTHROPIC_API_KEY" if "ANTHROPIC_API_KEY" in (env or {}) else "none")}
         blocks = [{"type": "text", "text": ans}] + ([{"type": "tool_use", "id": "t", "name": "Bash", "input": {}}] if self.tool_use else [])
         done = {"type": "result", "subtype": "success", "is_error": False, "result": ans,      # 점검 호출은 2.1.332에서 잰 깨끗한 값쯤
                 "usage": {"input_tokens": 700 if probe else 100, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}
@@ -936,7 +954,8 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual((kis["summary"], kap["summary"], kis["model"]), (listed(KIS_GOOD, "kis"), listed(KAP_GOOD, "kap"), "claude-fx-1"))
         self.assertEqual((kis["summary_dropped"], kap["summary_dropped"]), (0, 0))
         self.assertEqual(kis["numbers"]["rows"]["irs_1y"], [3.1, 10.0])
-        self.assertEqual(seen, {"kis": "new", "num": "ok", "kap": "new", "requests": 4, "sum": "ok", "drop": 0, "fix": 0})
+        self.assertEqual(seen, {"kis": "new", "num": "ok", "kap": "new", "requests": 4, "key": "login", "sum": "ok", "drop": 0,
+                                "fix": 0})
         self.assertEqual(self.web.asked, ["https://www.bond.co.kr/", "https://www.bond.co.kr/post/dawn/37184", F.KAP_LIST, KAP_URL])
         self.assertEqual(len(self.claude.calls), 2)                                    # 점검 한 번 + 본 호출 한 번(걸린 주제가 없으면 고쳐 쓰기 없음)
         main = self.claude.main_calls()[0]
@@ -1115,6 +1134,24 @@ class UpdateTest(unittest.TestCase):
                 doc, seen = self.run_update(claude=limited(lines))
                 self.assertEqual((seen["sum"], seen["ask"], seen["why"]), ("model", "exit", want))
                 self.assertEqual([r["summary_note"] for r in doc["reports"]], ["model", "model"])
+
+    def test_the_runtime_key_is_shared_with_the_evening_layer(self):
+        """전용 변수(MRC_CLAUDE_API_KEY)는 저녁판과 같은 claude_env · _judge로 — 값은 ANTHROPIC_API_KEY로만 넘어가고 seen에 key=가 남는다.
+        변수가 있는데 API 키로 돌지 않았으면 점검 호출에서 멈춘다(PDF 글을 건네지 않는다 — ask=account)."""
+        with mock.patch.dict(os.environ, {L.RUNTIME_KEY_VAR: FAKE_KEY}):
+            doc, seen = self.run_update()
+            self.assertEqual((seen["sum"], seen["key"]), ("ok", "api"))
+            self.assertEqual({c.env.get("ANTHROPIC_API_KEY") for c in self.claude.calls}, {FAKE_KEY})
+            self.assertFalse(any(L.RUNTIME_KEY_VAR in {k.upper() for k in c.env} for c in self.claude.calls))
+            self.assertNotIn(FAKE_KEY.encode(), F.dump(doc))
+            doc, seen = self.run_update(claude=Claude(key_source="oauth"))
+            self.assertEqual((seen["sum"], seen["ask"], seen["key"]), ("model", "account", "login"))
+            self.assertEqual(([c.text == L.PROBE for c in self.claude.calls], self.claude.main_calls()), ([True], []))
+            self.assertEqual([r["summary_note"] for r in doc["reports"]], ["model", "model"])
+            self.assertNotIn(FAKE_KEY, repr(seen))
+        _, seen = self.run_update(claude=Claude(key_source="oauth"))                    # 변수가 없으면 기록만 한다
+        self.assertEqual((seen["sum"], seen["key"]), ("ok", "login"))
+        self.assertFalse(any("ANTHROPIC_API_KEY" in c.env for c in self.claude.calls))
 
     def test_checked_out_answers_count_up_to_three_tries(self):
         bad = Claude(answer={"kis": {"국채": COPIED}, "kap": KAP_GOOD}, repair={"kis": {"국채": COPIED}})
@@ -1317,6 +1354,22 @@ class MainTest(unittest.TestCase):
         for word in ("지어낸", "국공채", "3.1", "1212"):
             self.assertNotIn(word, line)
         self.assertFalse(os.path.exists(os.path.join(self.repo, "data")))           # 마른 실행은 data/에 쓰지 않는다
+
+    def test_the_log_carries_only_the_key_word(self):
+        """전용 변수가 있는데 구독 로그인으로 돌았다 — 요약 없이 나가고 로그에는 ask=account · key=login만, 키 값은 어디에도 없다."""
+        with mock.patch.dict(os.environ, {L.RUNTIME_KEY_VAR: FAKE_KEY}):
+            code, out = self.main(["--dry-run"], claude=Claude(key_source="oauth"))
+        self.assertEqual(code, 0)
+        line = open(self.log, encoding="utf-8").read().strip()
+        self.assertIn(" ask=account key=login", line)
+        self.assertNotIn(FAKE_KEY, line + out)
+        with open(F.dry_out(self.repo), "rb") as f:
+            self.assertNotIn(FAKE_KEY.encode(), f.read())
+        with redirect_stdout(io.StringIO()):
+            for v in ("api", "?", FAKE_KEY, "API"):
+                F.note(self.log, "t", key=v)
+        self.assertEqual(open(self.log, encoding="utf-8").read().splitlines()[-4:],
+                         [f"t [fi_weekly] run key={w}" for w in ("api", "?", "(hidden)", "(hidden)")])
 
     def test_publish_run_and_stop_codes(self):
         tool = self.tool()

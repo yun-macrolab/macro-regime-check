@@ -40,13 +40,29 @@ GOOD = {CPI: "미국 9월 소비자물가는 전년 대비 3.1% 올라 예상을
 
 
 def setUpModule():
-    global _SHORT
+    global _SHORT, _ENV
     _SHORT = mock.patch.dict(R.TH, {**SHORT_OK, **MUST_ONLY})
     _SHORT.start()
+    _ENV = no_runtime_key()
+    _ENV.start()
 
 
 def tearDownModule():
     _SHORT.stop()
+    _ENV.stop()
+
+
+def no_runtime_key():
+    """이 PC에 전용 변수(MRC_CLAUDE_API_KEY)를 두었어도 테스트는 없는 것으로 돈다 — 있을 때는 그 테스트가 가짜 값으로 따로 둔다."""
+    env = mock.patch.dict(os.environ)
+    real_start = env.start
+
+    def start():
+        real_start()
+        for k in [k for k in os.environ if k.upper() == L.RUNTIME_KEY_VAR]:
+            del os.environ[k]
+    env.start = start
+    return env
 
 
 def fx(name):
@@ -102,13 +118,14 @@ class Claude:
     """가짜 claude — 부른 명령 · 표준입력 · 작업 폴더 · 환경을 적고 stream-json 줄을 낸다.
     answer = {key: 문장 | None}(JSON으로 내보낸다) 또는 글자 그대로. 점검 호출에는 늘 짧은 답을 낸다.
     점검 호출의 입력 토큰은 tokens(기본 700 — 2.1.332에서 잰 깨끗한 점검 ctx 700~706), init의 판은 version, 답한 모델은 answered_by
-    (없으면 명령의 --model 그대로 — result의 modelUsage 열쇠와 init의 model 둘 다)."""
+    (없으면 명령의 --model 그대로 — result의 modelUsage 열쇠와 init의 model 둘 다), init의 apiKeySource는 key_source(없으면 실제 CLI처럼 받은
+    환경에 ANTHROPIC_API_KEY가 있으면 그것, 없으면 none)."""
 
     def __init__(self, answer=None, tools=(), mcp=(), skills=(), commands=(), tool_use=False, code=0, error=None, events=None,
                  drop=(), result=None, bad_from=0, tokens=700, main_tokens=None, plugins=None, overview=None, version="2.1.332",
-                 answered_by=None):
+                 answered_by=None, key_source=None):
         self.overview = overview                  # 오늘 판 한 단락 물음(OVERVIEW_RULES)에 낼 답 — 문장 | None(JSON으로) 또는 글자 그대로
-        self.version, self.answered_by = version, answered_by
+        self.version, self.answered_by, self.key_source = version, answered_by, key_source
         self.tokens, self.main_tokens, self.plugins = tokens, main_tokens, plugins
         self.answer, self.tool_use, self.code, self.error, self.events = answer, tool_use, code, error, events
         self.lists = {"tools": list(tools), "mcp_servers": list(mcp), "skills": list(skills), "slash_commands": list(commands)}
@@ -127,7 +144,8 @@ class Claude:
             answer = ov if isinstance(ov, str) and ov.startswith("{") else json.dumps({"overview": ov}, ensure_ascii=False)
         lists = self.lists if len(self.calls) > self.bad_from else {k: [] for k in self.lists}
         model = self.answered_by or (cmd[cmd.index("--model") + 1] if "--model" in cmd else "claude-fx-1")
-        init = {"type": "system", "subtype": "init", "cwd": cwd, **lists, "model": model, "apiKeySource": "none",
+        init = {"type": "system", "subtype": "init", "cwd": cwd, **lists, "model": model,
+                "apiKeySource": self.key_source or ("ANTHROPIC_API_KEY" if "ANTHROPIC_API_KEY" in (env or {}) else "none"),
                 **({} if self.version is None else {"claude_code_version": self.version}),
                 **({"effort": cmd[cmd.index("--effort") + 1]} if "--effort" in cmd else {})}       # 받은 --effort를 그대로 싣는다
         init = {k: v for k, v in {**init, **({} if self.plugins is None else {"plugins": self.plugins})}.items() if k not in self.drop}
@@ -597,13 +615,13 @@ class ModelTest(unittest.TestCase):
     def test_the_same_model_answered(self):
         meta = {}
         self.assertEqual(L.ask("지어낸 물음", [CPI], Claude({}), "claude-fx.exe", meta=meta), ({CPI: None}, L.DEFAULT_MODEL))
-        self.assertEqual(meta, {"cli": "2.1.332", "effort": "medium", "model": L.DEFAULT_MODEL})
+        self.assertEqual(meta, {"cli": "2.1.332", "effort": "medium", "key": "login", "model": L.DEFAULT_MODEL})
 
     def test_a_different_model_is_recorded_but_used(self):
         meta = {}
         facts, model = L.ask("지어낸 물음", [CPI], Claude({CPI: GOOD[CPI]}, answered_by="claude-opus-5"), "claude-fx.exe", meta=meta)
         self.assertEqual((facts, model), ({CPI: GOOD[CPI]}, "claude-opus-5"))                # 답은 그대로 쓰고 실제 모델을 돌려준다
-        self.assertEqual(meta, {"cli": "2.1.332", "effort": "medium", "model": "claude-opus-5", "remap": 1})
+        self.assertEqual(meta, {"cli": "2.1.332", "effort": "medium", "key": "login", "model": "claude-opus-5", "remap": 1})
 
     def test_the_answering_model_is_the_one_with_most_output(self):
         usage = {L.DEFAULT_MODEL: {"outputTokens": 40}, "claude-opus-5": {"outputTokens": 900}, "bad model": {"outputTokens": 9999}}
@@ -616,14 +634,14 @@ class ModelTest(unittest.TestCase):
         events = [{**INIT, "model": "claude-opus-5-5[1m]"}, {"type": "assistant", "message": {"content": [{"type": "text", "text": "{}"}]}},
                   DONE]
         self.assertEqual(L.ask("지어낸 물음", [CPI], Claude({}, events=events), "claude-fx.exe", meta=meta)[1], "claude-opus-5-5[1m]")
-        self.assertEqual(meta, {"cli": "2.1.332", "effort": "medium", "model": "claude-opus-5-5[1m]"})     # 꼬리([1m])만 다르면 바뀐 것이 아니다
+        self.assertEqual(meta, {"cli": "2.1.332", "effort": "medium", "key": "?", "model": "claude-opus-5-5[1m]"})     # 꼬리([1m])만 다르면 바뀐 것이 아니다
 
     def test_unknown_version_and_model(self):
         meta = {}
         events = [{k: v for k, v in INIT.items() if k not in ("model", "claude_code_version", "effort")},
                   {"type": "assistant", "message": {"content": [{"type": "text", "text": "{}"}]}}, DONE]
         self.assertEqual(L.ask("지어낸 물음", [CPI], Claude({}, events=events), "claude-fx.exe", meta=meta)[1], None)
-        self.assertEqual(meta, {"cli": "?", "effort": "?", "model": "?", "remap": 1})
+        self.assertEqual(meta, {"cli": "?", "effort": "?", "key": "?", "model": "?", "remap": 1})
         meta = {}
         L.probe(Claude({}, version="2.1.332 " + F.CANARIES[0]), "claude-fx.exe", meta=meta)
         self.assertEqual(meta["cli"], "?")                                     # 판의 꼴이 아닌 값은 적지 않는다

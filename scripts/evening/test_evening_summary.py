@@ -83,9 +83,13 @@ class ScriptTest(unittest.TestCase):
             self.assertIn(word, code, word)
         self.assertLess(code.index("if ($code -eq 0)"), code.index("Set-Content -LiteralPath $ErrorFile"))
         for word in ("code=context", "code=switch", "code=moved", "code=unread", "code=exit, result or timeout", "dirty, scope or head",
-                     "code=missing", "code=stream", "code=tools or code=tool_use"):
+                     "code=missing", "code=stream", "code=tools or code=tool_use", "code=account", "MRC_CLAUDE_API_KEY", "key= is not api"):
             self.assertIn(word, code, word)                                   # 오류 안내에 새로 생긴 코드도 있다
         self.assertNotIn("result, timeout or missing", code)                  # 모든 실패를 '로그인 만료'로 뭉쳐 안내하지 않는다
+        account = next(line for line in code.splitlines() if '"  code=account' in line)
+        self.assertIn("did reach claude", account)                            # account는 변수가 claude까지 간 뒤에만 난다 —
+        self.assertNotIn("sign out", account)                                 # 재로그인(변수를 못 본 경우)은 원인이 아니다(그때는 key=login으로 그냥 돈다)
+        self.assertIn("managed setting", account)
         for word in ("Invoke-Expression", "iex ", "DownloadString", "Invoke-WebRequest", "token", "password", "git push", "-Force origin"):
             self.assertNotIn(word.lower(), code.lower(), word)
 

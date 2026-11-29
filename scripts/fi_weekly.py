@@ -73,6 +73,9 @@ koreaap.com은 /admin만 막고, bond.co.kr에는 robots.txt가 없다(2026-11-2
   sum= : ok · model(claude 실패 — ask= 에 evening_llm의 코드, why= 에 그 하위 사유: auth · limit · billing · model · server · other ·
          start — 고쳐 쓰기 호출은 fix_ask= · fix_why=) · none · shape · banned · copy · number · term · name ·
          text(두 보고서면 'ok_copy'처럼 이어 붙인다), drop= 실은 요약에서 검사에 걸려 뺀 주제 수
+  key= : claude가 쓴 자격 — 저녁판 evening_llm의 key(init의 apiKeySource: api · login · ?). 사용자 환경 변수 MRC_CLAUDE_API_KEY가
+         있으면 저녁판과 같이 그 값만 ANTHROPIC_API_KEY로 넘어가고(evening_llm.claude_env), 그런데도 API 키로 돌지 않았으면 점검 호출에서
+         멈춘다(ask=account — PDF 글을 건네지 않는다. evening_llm._judge). claude를 불렀을 때만 붙는다
   num= : ok · table
   code= : ok · switch · gone · dirty · scope · blind · head · commit · commits · moved · push · file · error(kind=) ·
           그리고 picks_push.sync의 사유(status · fetch · detach · git)
@@ -820,15 +823,17 @@ def _call(text, run, exe, model, limit):
     return L.events_of(r)
 
 
-def summarize(asked, run, exe, model=None, failed=None):
+def summarize(asked, run, exe, model=None, failed=None, meta=None):
     """(점검 호출(원문 없이) →) 본 호출 → ({key: {주제: 간추림 | None}}, 모델 이름). 격리가 깨졌거나 답이 꼴에 안 맞으면 evening_llm.Ask.
-    failed = {key: {주제: 사유}}이면 고쳐 쓰기 — 같은 자료에 걸린 주제와 까닭만 덧붙여 그 주제만 묻는다(점검 호출은 첫 호출에서 했다)."""
+    failed = {key: {주제: 사유}}이면 고쳐 쓰기 — 같은 자료에 걸린 주제와 까닭만 덧붙여 그 주제만 묻는다(점검 호출은 첫 호출에서 했다).
+    meta(dict)를 주면 evening_llm._judge가 쓴 자격(key) 등을 적는다(로그의 key=)."""
     _, _, L = _evening()
     if failed is None:
-        L._judge(_call(L.PROBE, run, exe, model, L.TH["llm_probe_s"]), L.TH["llm_probe_tokens"], L.TH["llm_probe_tokens_min"])
+        L._judge(_call(L.PROBE, run, exe, model, L.TH["llm_probe_s"]), L.TH["llm_probe_tokens"], L.TH["llm_probe_tokens_min"],
+                 meta=meta)
     prompt = prompt_of(asked, L.nonce(), failed)
     limit = L.TH["llm_probe_tokens"] + int(L.TH["llm_char_tokens"] * len(prompt))
-    answer, used, _ = L._judge(_call(prompt, run, exe, model, L.TH["llm_timeout_s"]), limit)
+    answer, used, _ = L._judge(_call(prompt, run, exe, model, L.TH["llm_timeout_s"]), limit, meta=meta)
     got = answers_of(answer, [x["key"] for x in asked])
     if failed is not None:                                 # 고쳐 쓰기에서는 묻지 않은 주제의 답을 버린다
         got = {k: {t: (v if t in failed.get(k, {}) else None) for t, v in topics.items()} for k, topics in got.items()}
@@ -1161,17 +1166,24 @@ def update(old, off, today, io, state, force=False, model=None, claude=None):
     return {"schema": SCHEMA, "asof": today.isoformat(), "reports": [reps[s] for s in SOURCES if s in reps]}, seen
 
 
+def _key(meta):
+    """로그에 붙일 쓴 자격 — {"key": api · login · ?} | {}(claude의 init을 보지 못했다)."""
+    return {"key": meta["key"]} if "key" in meta else {}
+
+
 def _ask(pending, io, state, seen, model, claude):
     """요약을 묻고 검사해 칸에 넣는다. claude가 실패하면 모두 summary_note="model"(셈을 올리지 않는다 — 다음 실행이 다시 묻는다)."""
     _, _, L = _evening()
+    meta = {}                                              # 쓴 자격(key) — 로그의 key=
     try:
         exe = L.find_claude(claude)
-        answers, used = summarize(pending, io["run"], exe, model)
+        answers, used = summarize(pending, io["run"], exe, model, meta=meta)
     except L.Ask as e:
         for x in pending:
             x["entry"]["summary_note"] = "model"
-        seen.update(ask=e.code, **({} if e.why is None else {"why": e.why}))
+        seen.update(ask=e.code, **({} if e.why is None else {"why": e.why}), **_key(meta))
         return
+    seen.update(_key(meta))
     everyone = [t for y in pending for _, t in y["sections"]]      # 이 물음에 든 모든 글 — 베낌은 이것과 견준다
     results = {}
     for x in pending:
@@ -1468,10 +1480,12 @@ def publish(repo, doc, today, run=subprocess.run, python=sys.executable, recheck
 # ---------- 한 번에 돌리기 ----------
 
 def note(log, at, **facts):
-    """로그 한 줄(표준 출력에도) — 코드 · 개수 · 날짜뿐이다. 정해 둔 꼴이 아닌 값은 가린다."""
+    """로그 한 줄(표준 출력에도) — 코드 · 개수 · 날짜뿐이다. 정해 둔 꼴이 아닌 값은 가린다(key는 evening_llm.KEYS의 낱말만)."""
     def show(k, v):
         if type(v) in (int, bool):
             return str(v).lower()
+        if k == "key":
+            return v if v in _evening()[2].KEYS else "(hidden)"
         ok = isinstance(v, str) and (DATE_RE.fullmatch(v) or (KIND_RE if k == "kind" else WORD_RE).fullmatch(v))
         return v if ok else "(hidden)"
     line = f"{at} [{NAME}] run " + " ".join(f"{k}={show(k, v)}" for k, v in facts.items())

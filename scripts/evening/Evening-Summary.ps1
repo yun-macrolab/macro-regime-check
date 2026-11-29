@@ -237,6 +237,7 @@ if ($code -eq 0) {
         "  code=stream                  claude wrote output that is not the expected event stream (too large or not JSON); nothing was used",
         "  code=tools or code=tool_use  the claude CLI did not start isolated (a tool, MCP, skill, plugin or hook); nothing was sent or the answer was dropped; right after a CLI update, suspect a hook event of a built-in plugin first",
         "  code=context                 more than the question reached the model (CLAUDE.md, rules, a plugin) or the input count looks broken; no post was sent",
+        "  code=account                 MRC_CLAUDE_API_KEY is set but claude did not run on that API key (key= is not api); no post was sent: the variable did reach claude, so check that this CLI version still uses ANTHROPIC_API_KEY in -p (claude --version, authentication precedence) and that no managed setting forces a login method; or delete the variable to go back to the plan login",
         "  remap=1 (not an error)       another model than the requested one answered; the summary was still used, model= names it",
         "  code=switch                  the EVENING_ENABLED variable could not be read (gh login, network); nothing was started",
         "  code=unread                  no post could be fetched from the channel previews",

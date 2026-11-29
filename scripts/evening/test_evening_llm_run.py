@@ -22,7 +22,7 @@ import evening_llm as L
 import fixtures as F
 from unittest import mock
 
-from test_evening_llm import AUCTION, CARD, CPI, GOOD, MUST_ONLY, SHORT_OK, Claude, Net, fx, no_net
+from test_evening_llm import AUCTION, CARD, CPI, GOOD, MUST_ONLY, SHORT_OK, Claude, Net, fx, no_net, no_runtime_key
 from test_picks_push import MOD, NEW, Tool, good, runs
 
 TH = R.TH
@@ -43,6 +43,9 @@ def tearDownModule():
 
 class RunCase(unittest.TestCase):
     def setUp(self):
+        env = no_runtime_key()                     # 이 PC에 전용 변수가 있어도 없는 것으로 — 있을 때는 그 테스트가 가짜 값으로 둔다
+        env.start()
+        self.addCleanup(env.stop)
         self.repo = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.repo, True)
         self.data, self.work = os.path.join(self.repo, "data"), os.path.join(self.repo, ".work", "evening")
@@ -110,7 +113,7 @@ class PublishRunTest(RunCase):
         self.assertEqual(len(log.strip().split("\n")), 2)                     # 한 실행 한두 줄
         self.assertRegex(log, r"(?m)^2026-10-08T18:20:00\+09:00 \[evening_llm\] run switch=on dispatch=skip code=ok$")
         self.assertRegex(log, r"(?m)^2026-10-08T18:20:00\+09:00 \[evening_llm\] make edition=2026-10-08 picked=3 ctx=700 asked=3 posts=8 requests=7 "
-                              r"kept=3 dropped=0 ov=none result=pushed code=ok push_s=0 cli=2\.1\.332 effort=medium model=claude-opus-5-5$")
+                              r"kept=3 dropped=0 ov=none result=pushed code=ok push_s=0 cli=2\.1\.332 effort=medium model=claude-opus-5-5 key=login$")
         # push했으면 code 뒤에 걸린 초, 맨 끝에 claude의 판과 실제 모델(부른 모델과 같으면 remap 없음)
         self.clean(log, out)
         self.assertFalse(os.path.exists(os.path.join(self.work, "picks_dry")))
@@ -229,7 +232,7 @@ class StopTest(RunCase):
                 self.assertEqual((code, git.count("push")), (2, 1 if want == "push" else 0))
                 self.assertIn(f"result={want} code={want}", self.logged())
                 last = self.logged().splitlines()[-1]
-                self.assertTrue(last.endswith(f" cli=2.1.332 effort=medium model={L.DEFAULT_MODEL}"), last)          # 맨 끝은 claude의 판 · 실제 모델
+                self.assertTrue(last.endswith(f" cli=2.1.332 effort=medium model={L.DEFAULT_MODEL} key=login"), last)          # 맨 끝은 claude의 판 · 실제 모델
                 self.assertEqual(f"code={want} push_s=0 cli=" in last, want == "push")                   # push까지 간 실행만
                 self.assertEqual("push_s=" in last, want == "push")
 
@@ -273,14 +276,14 @@ class ReasonRunTest(RunCase):
         self.assertEqual(code, 0, out)
         d = K.validate_picks(self.doc(), fx("sources"))
         self.assertEqual((d["model"], [x["key"] for x in d["items"]]), ("claude-opus-5", [CPI, AUCTION, CARD]))   # 파일에는 실제 모델
-        self.assertTrue(self.logged().splitlines()[-1].endswith(" result=pushed code=ok push_s=0 cli=2.1.332 effort=medium model=claude-opus-5 remap=1"),
+        self.assertTrue(self.logged().splitlines()[-1].endswith(" result=pushed code=ok push_s=0 cli=2.1.332 effort=medium model=claude-opus-5 remap=1 key=login"),
                         self.logged())
         self.clean(self.logged(), out)
 
     def test_a_main_call_over_the_bound_keeps_the_probe_count(self):
         code, out = self.go(claude=Claude(GOOD, main_tokens=99_999))
         self.assertEqual(code, 2)
-        self.assertIn(" ctx=700 asked=3 posts=8 requests=7 ctx_ask=99999 code=context cli=2.1.332 effort=medium model=claude-opus-5-5", self.logged())
+        self.assertIn(" ctx=700 asked=3 posts=8 requests=7 ctx_ask=99999 code=context cli=2.1.332 effort=medium model=claude-opus-5-5 key=login", self.logged())
         self.nothing_published()
 
 

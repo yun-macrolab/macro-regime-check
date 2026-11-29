@@ -17,7 +17,7 @@ import digest_rules as R
 import digest_schema as S
 import evening_llm as L
 import fixtures as F
-from test_evening_llm import CPI, GOOD, MUST_ONLY, SHORT_OK, Claude, Net, fx, picked
+from test_evening_llm import CPI, GOOD, MUST_ONLY, SHORT_OK, Claude, Net, fx, no_runtime_key, picked
 from test_evening_llm_run import NOW, RunCase
 from test_picks_push import MOD, NEW, OFF, Tool, good
 
@@ -27,13 +27,16 @@ REAL = {"llm_read_min": 300}             # 이 파일의 다른 테스트는 짧
 
 
 def setUpModule():
-    global _SHORT
+    global _SHORT, _ENV
     _SHORT = mock.patch.dict(R.TH, {**SHORT_OK, **MUST_ONLY})
     _SHORT.start()
+    _ENV = no_runtime_key()                  # 이 PC에 전용 변수가 있어도 없는 것으로(있을 때는 RuntimeKeyTest가 가짜 값으로 둔다)
+    _ENV.start()
 
 
 def tearDownModule():
     _SHORT.stop()
+    _ENV.stop()
 
 
 class ContextTest(unittest.TestCase):
@@ -242,6 +245,105 @@ class ShortRunTest(RunCase):
         self.assertEqual((code, len(self.claude.calls), self.net.calls), (2, 1, []))      # 점검에서 멈췄다 — 글을 받지도 넣지도 않았다
         self.assertIn("picked=3 ctx=9040 code=context", self.logged())           # 얼마가 실렸는지는 남긴다
         self.assertFalse(os.path.exists(self.picks))
+
+
+
+# 전용 변수에 둘 가짜 키 — 진짜 키의 꼴이 아닌 지어낸 글자다. 로그 · 출력 · 파일 · 예외 어디에도 나오면 안 된다(canary)
+FAKE_KEY = "fake-runtime-key-canary-zq7xv3"
+
+
+class RuntimeKeyTest(unittest.TestCase):
+    """이 작업만 Console API 키로(MRC_CLAUDE_API_KEY) — 값은 ANTHROPIC_API_KEY로만 넘어가고, 쓴 자격은 init의 apiKeySource로 가른다.
+    변수가 있는데 API 키로 돌지 않았으면 점검 호출에서 멈춘다(원문을 건네지 않는다)."""
+
+    def test_the_runtime_key_goes_only_as_the_api_key_variable(self):
+        base = {"PATH": "p", "ANTHROPIC_API_KEY": "shell-key", "ANTHROPIC_AUTH_TOKEN": "shell-bearer"}
+        with mock.patch.dict(os.environ, {**base, L.RUNTIME_KEY_VAR: "  " + FAKE_KEY + "\t"}, clear=True):
+            env = L.claude_env(os.environ)
+        self.assertEqual(env, {"PATH": "p", "ANTHROPIC_API_KEY": FAKE_KEY, **L.ENV_SET})     # 앞뒤 공백은 뗀다, 셸의 키는 덮인다
+        self.assertNotIn(L.RUNTIME_KEY_VAR, {k.upper() for k in env})                      # 전용 이름 자체는 넘기지 않는다
+        self.assertEqual(L.claude_env({**base, "mrc_claude_api_key": FAKE_KEY})["ANTHROPIC_API_KEY"], FAKE_KEY)   # 이름의 대소문자는 가리지 않는다
+        for empty in ({}, {L.RUNTIME_KEY_VAR: ""}, {L.RUNTIME_KEY_VAR: "   "}):
+            with self.subTest(empty), mock.patch.dict(os.environ, {**base, **empty}, clear=True):
+                env = L.claude_env(os.environ)
+                self.assertEqual(env, {"PATH": "p", **L.ENV_SET})                          # 없으면 지금과 같다 — 셸의 키도 가지 않는다
+                self.assertIsNone(L.runtime_key(os.environ))
+        self.assertNotIn("ANTHROPIC_API_KEY", L.ENV_KEEP)
+        self.assertNotIn(L.RUNTIME_KEY_VAR, L.ENV_KEEP)
+        self.assertEqual((L.RUNTIME_KEY_VAR, L.KEY_ENV), ("MRC_CLAUDE_API_KEY", "ANTHROPIC_API_KEY"))
+
+    def test_the_key_word_follows_the_documented_api_key_source(self):
+        self.assertEqual(L.key_of({"apiKeySource": "ANTHROPIC_API_KEY"}), "api")
+        for src in L.KEY_LOGIN:
+            self.assertEqual(L.key_of({"apiKeySource": src}), "login", src)
+        for src in (None, "anthropic_api_key", "ANTHROPIC_API_KEY ", 3, [], FAKE_KEY, "cloud"):
+            self.assertEqual(L.key_of({"apiKeySource": src}), "?", src)
+        self.assertEqual(L.key_of({}), "?")
+
+    def test_with_the_variable_only_an_api_key_run_passes(self):
+        with mock.patch.dict(os.environ, {L.RUNTIME_KEY_VAR: FAKE_KEY}):
+            meta, claude = {}, Claude({})
+            self.assertEqual(L.probe(claude, "claude-fx.exe", meta=meta), 700)              # 가짜 CLI도 받은 키를 쓴다(ANTHROPIC_API_KEY)
+            self.assertEqual((meta["key"], claude.calls[0].env["ANTHROPIC_API_KEY"]), ("api", FAKE_KEY))
+            self.assertNotIn(L.RUNTIME_KEY_VAR, claude.calls[0].env)
+            for src in ("none", "oauth", "/login managed key", "apiKeyHelper", "user", None):
+                with self.subTest(src):
+                    meta = {}
+                    with self.assertRaises(L.Ask) as cm:
+                        L.probe(Claude({}, key_source=src or "unknown-src"), "claude-fx.exe", meta=meta)
+                    self.assertEqual((cm.exception.code, cm.exception.why, cm.exception.n), ("account", None, None))
+                    self.assertEqual(meta["key"], "login" if src else "?")
+                    self.assertNotIn(FAKE_KEY, repr(cm.exception) + str(cm.exception) + repr(meta))
+        for src, want in (("none", "login"), ("oauth", "login"), ("ANTHROPIC_API_KEY", "api"), ("unknown-src", "?")):
+            with self.subTest(src):                                                         # 변수가 없으면 기록만 한다
+                meta = {}
+                self.assertEqual(L.probe(Claude({}, key_source=src), "claude-fx.exe", meta=meta), 700)
+                self.assertEqual(meta["key"], want)
+
+    def test_the_log_shows_only_the_key_words(self):
+        import io
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "x.log")
+            with mock.patch("sys.stdout", new=io.StringIO()) as out:
+                for v in ("api", "login", "?", FAKE_KEY, "API", "ANTHROPIC_API_KEY"):
+                    L.note(log, "t", "make", key=v)
+            with open(log, encoding="utf-8") as f:
+                lines = f.read().splitlines()
+        self.assertEqual(lines, [f"t [evening_llm] make key={w}" for w in ("api", "login", "?", "(hidden)", "(hidden)", "(hidden)")])
+        self.assertNotIn(FAKE_KEY, out.getvalue())
+
+
+class RuntimeKeyRunTest(RunCase):
+    def test_a_split_run_that_used_the_login_stops_at_the_probe(self):
+        """전용 변수가 있는데 구독 로그인으로 돌았다(예약 작업이 변수를 물려받았는데 CLI가 키를 쓰지 않은 날 등) — 점검 호출에서 멈추고
+        채널을 읽지도 글을 건네지도 않는다. 로그에는 key=login만, 키 값은 어디에도 없다."""
+        with mock.patch.dict(os.environ, {L.RUNTIME_KEY_VAR: FAKE_KEY}):
+            code, out = self.go(claude=Claude(GOOD, key_source="oauth"))
+        self.assertEqual((code, [c.probe for c in self.claude.calls], self.net.calls), (2, [True], []))
+        self.assertEqual(self.claude.main_calls(), [])
+        self.nothing_published()
+        last = self.logged().splitlines()[-1]
+        self.assertTrue(last.endswith(" picked=3 code=account cli=2.1.332 effort=medium key=login"), last)
+        self.assertNotIn(FAKE_KEY, self.logged() + out)
+        self.clean(self.logged(), out)
+
+    def test_a_split_run_on_the_api_key_goes_out_and_logs_key_api(self):
+        with mock.patch.dict(os.environ, {L.RUNTIME_KEY_VAR: FAKE_KEY}):
+            code, out = self.go()
+        self.assertEqual(code, 0, out)
+        self.assertEqual({c.env.get("ANTHROPIC_API_KEY") for c in self.claude.calls}, {FAKE_KEY})     # 점검 · 본 호출 · 한 단락 모두
+        self.assertFalse(any(L.RUNTIME_KEY_VAR in {k.upper() for k in c.env} for c in self.claude.calls))
+        self.assertTrue(self.logged().splitlines()[-1].endswith(" model=claude-opus-5-5 key=api"), self.logged())
+        self.assertNotIn(FAKE_KEY.encode(), self.raw())
+        self.assertNotIn(FAKE_KEY, self.logged() + out)
+        self.clean(self.logged(), out)
+
+    def test_without_the_variable_nothing_changes(self):
+        code, out = self.go()
+        self.assertEqual(code, 0, out)
+        self.assertFalse(any("ANTHROPIC_API_KEY" in c.env for c in self.claude.calls))
+        self.assertTrue(self.logged().splitlines()[-1].endswith(" model=claude-opus-5-5 key=login"), self.logged())
 
 
 if __name__ == "__main__":
