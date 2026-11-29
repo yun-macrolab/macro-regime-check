@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """참고 카드 수신 상태 점검(ref_health) 테스트 — 문턱에 처음 닿은 예약 실행 · 슬롯 날짜 · 설정 사유 첫날 · 월요일 요약 · 빈도 · 깨진 파일 · 출력의 꼴,
-그리고 daily.yml의 단계·잡 출력·alert 조건.
+PC 층 나이(연준 인물 발언 · 평가사 주간 보고서 · 저녁 AI 요약 — 2026-11-29), 그리고 daily.yml의 단계·잡 출력·alert 조건.
 
 실행:  python -X utf8 scripts/test_ref_health.py   또는   python -m unittest discover -s scripts   (저장소 루트에서)
 네트워크 불필요 — 지어낸 data/ 꼴을 임시 폴더에 만들어 읽는다(저장소의 data/는 읽지 않는다).
@@ -327,6 +327,138 @@ class FreqTableTest(unittest.TestCase):
                     if '"failed_since"' in f.read():
                         found.add(name[:-len("_fetch.py")])
         self.assertEqual(found, set(H.FREQ))
+
+
+class LayerTest(Case):
+    """PC 층 — 파일의 날짜 나이를 참고 카드와 같은 규칙(문턱 첫 예약 · 월요일 요약)으로. 토큰은 층:코드:일수d."""
+
+    def put(self, name, doc):
+        self.raw(name, json.dumps(doc, ensure_ascii=False))
+
+    def test_remarks_stop_after_ten_days(self):
+        self.assertEqual(H.LAYERS["remarks"], ("people_remarks.json", 10))
+        got = {}
+        for days in (0, 7, 9, 10, 11, 30):
+            self.put("people_remarks.json", {"schema": "people-remarks/1", "asof": ago(days), "window_from": "2025-11-26",
+                                             "remarks": [], "held": 0})
+            out, text, table = self.run_main()
+            got[days] = out["ref_summary"]
+        self.assertEqual(got, {0: "", 7: "", 9: "", 10: "remarks:stale:10d", 11: "", 30: ""})
+        self.assertIn("| remarks | (PC 층) | stale | 30 | 10 | — |", table)               # 이미 알린 멈춤은 표에만
+        self.assertIn("PC 층 나이: remarks 30일(문턱 10일)", table)
+
+    def test_a_healthy_layer_is_only_a_line_of_ages(self):
+        self.put("people_remarks.json", {"asof": ago(2)})
+        out, text, table = self.run_main()
+        self.assertEqual(out, {"ref_alert": "0", "ref_summary": ""})
+        self.assertIn("[ref_health] 받지 못한 칸 0 · 올릴 칸 0", text)
+        self.assertIn("PC 층 나이: remarks 2일(문턱 10일)", table)
+        self.assertIn("받지 못한 칸 없음", table)
+
+    def test_fi_weekly_waits_three_weeks_and_ignores_a_taken_down_file(self):
+        self.assertEqual(H.LAYERS["fiweekly"], ("fi_weekly.json", 21))
+        rep = {"src": "kis", "issue": "1213", "date": ago(25), "posted": ago(22)}
+        for days, want in ((14, ""), (20, ""), (21, "fiweekly:stale:21d"), (22, "")):
+            self.put("fi_weekly.json", {"schema": "fi-weekly/1", "asof": ago(days), "reports": [rep]})
+            self.assertEqual(self.run_main()[0]["ref_summary"], want, days)
+        self.put("fi_weekly.json", {"schema": "fi-weekly/1", "asof": ago(21), "reports": []})    # 두 출처 모두 내림
+        out, _, table = self.run_main()
+        self.assertEqual(out["ref_alert"], "0")
+        self.assertNotIn("fiweekly", table)
+
+    def test_ai_layer_behind_by_more_than_two_weekday_editions(self):
+        # NOW = 목 11-26 예약. 규칙판은 그날 판, AI 판이 월 11-23이면 화 · 수 · 목 셋째 판에서 처음 닿는다(그 예약에 한 번)
+        self.put("digest.json", {"schema": 1, "date": "2026-11-26"})
+        got = {}
+        for ai in ("2026-11-26", "2026-11-24", "2026-11-23", "2026-11-20", "2026-11-19"):
+            self.put("digest_picks.json", {"schema": 1, "date": ai, "mode": "ai"})
+            got[ai] = self.run_main()[0]["ref_summary"]
+        self.assertEqual(got, {"2026-11-26": "", "2026-11-24": "", "2026-11-23": "picks:behind:3d",
+                               "2026-11-20": "", "2026-11-19": ""})               # 금 11-20부터면 셋째 판은 수 11-25 — 그 예약이 맡았다
+        self.assertEqual(H.weekdays_between(datetime.date(2026, 11, 20), datetime.date(2026, 11, 25)), 3)
+        self.assertEqual(H.weekdays_after(datetime.date(2026, 11, 20), 3), datetime.date(2026, 11, 25))
+        out, _, table = self.run_main(now=MONDAY)                                  # 월요일 요약 — 뒤처진 동안 늘
+        self.assertEqual(out["ref_summary"], "picks:behind:11d")
+        self.assertIn("picks 11일(평일 2판 넘게 뒤)", table)
+        os.remove(os.path.join(self.data, "digest.json"))                          # 규칙판이 없으면 견주지 않는다
+        self.assertEqual(self.run_main(now=MONDAY)[0]["ref_alert"], "0")
+
+    def test_each_ai_lag_is_raised_on_exactly_one_scheduled_run(self):
+        # AI 층이 어느 평일에 멈추든(규칙판은 매일 저녁 나온다) — 문턱에 닿은 예약 실행 한 번에만 'limit'
+        utc = datetime.timezone.utc
+        start = datetime.datetime(2026, 11, 2, 22, 17, tzinfo=utc)
+        slots = [start + datetime.timedelta(days=i) for i in range(40) if (start + datetime.timedelta(days=i)).weekday() < 5]
+        for last in range(5):
+            ai = slots[last].date()
+            raised = []
+            for now in slots[last + 1:]:
+                self.put("digest.json", {"date": now.date().isoformat()})
+                self.put("digest_picks.json", {"date": ai.isoformat()})
+                rows, _ = H.layer_rows(self.data)
+                if rows and "limit" in H.judge(rows, now + datetime.timedelta(hours=3))[0]["why"]:
+                    raised.append(now.date())
+            self.assertEqual(raised, [H.weekdays_after(ai, H.PICKS_LAG + 1)], ai)
+
+    def test_broken_layer_files_warn_and_are_not_raised(self):
+        self.raw("people_remarks.json", "{broken")
+        self.put("fi_weekly.json", {"asof": "어제", "reports": [{}]})
+        self.put("digest_picks.json", {"date": None})
+        self.put("digest.json", {"date": "2026-11-26"})
+        out, text, table = self.run_main(now=MONDAY)
+        self.assertEqual(out["ref_alert"], "0")
+        for name in ("remarks", "fiweekly", "picks"):
+            self.assertIn(f"::warning::PC 층 파일을 읽지 못함: {name}", text)
+            self.assertIn(f"| {name} | — | 파일을 읽지 못함 |", table)
+
+    def test_layers_and_cards_share_the_outputs_and_say_no_file_names(self):
+        self.card("oil", {"crude": item(ago(7), "수신 실패")})
+        self.put("people_remarks.json", {"asof": ago(10)})
+        self.put("digest.json", {"date": "2026-11-26"})
+        self.put("digest_picks.json", {"date": "2026-11-23"})
+        out, text, table = self.run_main(event="workflow_dispatch")
+        self.assertEqual(set(out), {"ref_alert", "ref_summary"})                   # 새 출력 칸 없이 합친다
+        self.assertEqual(out["ref_summary"], "oil.crude:fetch:7d picks:behind:3d remarks:stale:10d")
+        self.assertIn("::warning::PC 층이 멈춤(수동 실행 — 메일 없음): remarks:stale:10d", text)
+        for tok in out["ref_summary"].split():
+            self.assertRegex(tok, r"^([a-z0-9_]+\.[A-Za-z0-9_?]+|remarks|fiweekly|picks):[a-z_]+:-?\d+d$")
+        dump = json.dumps(out, ensure_ascii=False) + text + table
+        for bad in ("people_remarks", "fi_weekly", "digest_picks", "digest.json", ".json", "\\", "/", self.tmp):
+            self.assertNotIn(bad, dump, bad)
+
+    def test_the_limits_agree_with_the_publisher_and_the_page(self):
+        with open(os.path.join(REPO, "site", "people.js"), encoding="utf-8") as f:
+            js = f.read()
+        self.assertEqual(int(re.search(r"\bstaleDays: (\d+)", js).group(1)), H.LAYERS["remarks"][1])   # 띠의 '확인 없음'도 같은 날수
+        with open(os.path.join(HERE, "people_push.py"), encoding="utf-8") as f:
+            touch = int(re.search(r"^TOUCH_DAYS = (\d+)", f.read(), re.M).group(1))
+        self.assertLess(touch, H.LAYERS["remarks"][1] - 1)                        # 5~7일마다 새로 적으니 10일이면 멈춘 것
+
+    def test_a_weekday_publisher_reaches_the_limit_only_when_it_has_stopped(self):
+        # 검토(2026-11-29) — 원본(결론 런)도 PC 실행도 평일뿐이다. TOUCH_DAYS 7이면 금요일 기준일이 10일 뒤 월요일에야 새로 적혀,
+        # 그날 PC 실행이 한 번만 빠져도 월요일 슬롯이 remarks:stale:10d를 메일로 냈다. 평일 달력으로 모든 요일의 기준일 · 빠진 실행
+        # 0~2번(이어서)을 돌려, 생존 신호가 닿기 전 슬롯의 나이가 문턱보다 (한 번 빠짐까지) 2일 · (두 번) 1일 넘게 짧은지 본다.
+        # PC의 저녁 실행(17:45 KST = 08:45Z)은 그날 슬롯(22:17Z)보다 앞이라 생존 신호가 닿은 날의 슬롯은 새 asof를 본다
+        with open(os.path.join(HERE, "people_push.py"), encoding="utf-8") as f:
+            touch = int(re.search(r"^TOUCH_DAYS = (\d+)", f.read(), re.M).group(1))
+        limit, one = H.LAYERS["remarks"][1], datetime.timedelta(days=1)
+        worst = {}
+        for a in (datetime.date(2026, 11, 30) + i * one for i in range(5)):              # 월~금 기준일
+            days = [a + k * one for k in range(1, 40) if (a + k * one).weekday() < 5]
+            runs = [()] + [(d,) for d in days[:10]] + [(d, e) for d, e in zip(days[:10], days[1:11])]
+            for missed in runs:
+                due = next(d for d in days if d not in missed and (d - a).days > touch)
+                for s in [a] + [d for d in days if d < due]:
+                    now = datetime.datetime(s.year, s.month, s.day, 22, 17, tzinfo=datetime.timezone.utc)
+                    row = H.judge([{"card": "remarks", "item": None, "code": "stale", "since": a, "limit": limit}], now)[0]
+                    self.assertEqual(row["why"], [], (a, missed, s))                  # 멈추지 않았으면 메일 없음
+                    worst[len(missed)] = max(worst.get(len(missed), 0), (s - a).days)
+        self.assertLessEqual(worst[0], limit - 3)
+        self.assertLessEqual(worst[1], limit - 2)
+        self.assertLessEqual(worst[2], limit - 1)
+        stopped = datetime.date(2026, 12, 4)                                                  # 정말 멈추면(금요일 기준일) 10일째 슬롯이 한 번 올린다
+        now = datetime.datetime(2026, 12, 14, 22, 17, tzinfo=datetime.timezone.utc)
+        row = H.judge([{"card": "remarks", "item": None, "code": "stale", "since": stopped, "limit": limit}], now)[0]
+        self.assertEqual(row["why"], ["limit", "monday"])
 
 
 class WorkflowTest(unittest.TestCase):

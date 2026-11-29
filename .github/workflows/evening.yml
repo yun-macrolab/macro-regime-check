@@ -43,6 +43,9 @@
 #   watch     22:41 예약에서만. 수집하지 않는다(텔레그램 요청 0회). main의 data/digest_status.json이 나왔어야 할 판(22:41이 지난
 #             마지막 평일의 판 — 화면의 규칙. 감시가 이튿날 아침에 늦게 돌아도 전날 판)인지, 공개 페이지의 것과 같은지만 본다.
 #             main에는 있는데 페이지가 옛것이면 배포만 다시 하고, main에도 없으면 실행을 실패로 끝낸다.
+#             그 판에 AI 요약 층(main의 data/digest_picks.json — PC에서만 만든다)이 없으면 ::warning::과 실행 요약 한 줄만 남긴다
+#             (실패로 올리지 않는다 — 규칙판은 그대로. 오래가면 아침 daily.yml의 참고 카드 점검이 picks로 메일을 한 번 올린다, 2026-11-29).
+#             판의 이튿날 08:00 KST 전에는 PC의 23:30 · 07:30 실행이 아직 올릴 수 있어 ::notice::와 '아직 없음' 줄로 낮춘다.
 #   pages_build · deploy  data/·site/만 Pages로(daily.yml의 pages_build · deploy와 같은 조립·배포). 봇의 push는 다른 워크플로를 깨우지
 #             않으므로 여기서 직접 배포한다. 올리기(pages_build, 읽기 권한뿐)와 배포(deploy, Pages·OIDC 권한)를 다른 잡으로 나눈다 — 같은
 #             잡에서 올린 직후의 배포가 아티팩트를 못 찾아 실패했다(daily.yml 머리말 deploy). 배포는 실패하면 30초 뒤 한 번만 다시 한다.
@@ -424,13 +427,13 @@ jobs:
         with:
           python-version: "3.13"
       # 요청은 공개 페이지의 data/digest_status.json 한 번뿐이다. main에 나왔어야 할 판(22:41이 지난 마지막 평일의 판, 또는 더 새 판)이
-      # 없으면 이 단계가 실패한다(메일)
+      # 없으면 이 단계가 실패한다(메일). 그 판에 AI 요약 층이 없으면 경고 줄과 실행 요약 한 줄만(실패 아님)
       - name: 나왔어야 할 판이 main과 공개 페이지에 있는지
         id: watch
         run: >-
           python scripts/evening/evening_run.py watch --data data
           --page-url "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
-          --github-output "$GITHUB_OUTPUT"
+          --github-output "$GITHUB_OUTPUT" --step-summary "$GITHUB_STEP_SUMMARY"
 
   pages_build:
     needs: [check, publish, takedown, watch]

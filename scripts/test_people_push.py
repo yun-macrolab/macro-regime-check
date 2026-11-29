@@ -481,6 +481,43 @@ class PublishTest(Case):
         self.put_published(self.public())
         self.assertEqual(self.go(Tool(**good(status=(0, "")))), "same")
 
+    def test_same_content_with_an_asof_more_than_four_days_old_is_touched(self):
+        # 생존 신호(2026-11-29) — 내용이 같아도 올라 있는 asof가 새 asof보다 4일 넘게 묵었으면 같은 꼴로 한 번 올린다(커밋 하나 · 파일 하나).
+        # 처음 둔 7일은 평일 달력에서 금요일 기준일이 10일 뒤 월요일에야 새로 적혀 문턱(10일)과 여유가 없었다(검토 — test_ref_health가 달력으로 본다)
+        self.assertEqual(P.TOUCH_DAYS, 4)
+        old = dict(self.public(), asof="2026-10-31", window_from="2025-10-31")        # 4일 — 아직 같다
+        self.put_published(old)
+        git = Tool(**good(status=(0, MOD)))
+        self.assertEqual(self.go(git), "same")
+        self.assertEqual((git.calls, self.raw()), ([], P.dump(old)))
+        for stale in ("2026-10-30", "2025-11-04"):                                    # 5일 · 그보다 오래
+            with self.subTest(stale):
+                self.put_published(dict(self.public(), asof=stale, window_from=stale))
+                git = Tool(**good(status=(0, MOD)))
+                self.assertEqual(self.go(git), "touched")
+                self.assertEqual(git.names(), ["status", "blind", "rev-parse", "add", "commit", "rev-list", "diff", "push"])
+                self.assertEqual(git.calls[4], ["git", "commit", "--quiet", "-m", MSG, "--", PATH])    # 커밋 문구는 그대로
+                self.assertEqual(self.raw(), P.dump(self.public()))                     # asof · window_from만 새 것 — 내용은 그대로
+        with open(self.file, "w", encoding="utf-8") as f:
+            f.write(json.dumps(dict(self.public(), asof="어제"), ensure_ascii=False))   # 읽을 수 없는 날짜는 묵은 것으로
+        self.assertEqual(self.go(Tool(**good(status=(0, MOD)))), "touched")
+
+    def test_an_older_source_never_touches(self):
+        self.put_published(dict(self.public(), asof="2026-11-20", window_from="2025-11-20"))   # 원본이 올라 있는 것보다 옛것
+        git = Tool(**good(status=(0, MOD)))
+        self.assertEqual(self.go(git), "same")
+        self.assertEqual(git.calls, [])
+
+    def test_a_touch_is_checked_like_any_upload(self):
+        self.put_published(dict(self.public(), asof="2026-10-01", window_from="2025-10-01"))
+        self.stops("blind", self.go, Tool(**good(status=(0, MOD), blind=1)))
+        self.put_published(dict(self.public(), asof="2026-10-01", window_from="2025-10-01"))
+        self.stops("head", self.go, Tool(**good(status=(0, MOD), rev_parse=(0, "ccc333\naaa111\n"))))
+        self.put_published(dict(self.public(), asof="2026-10-01", window_from="2025-10-01"))
+        self.stops("commits", self.go, Tool(**good(status=(0, MOD), rev_list=(0, "2\n"))))
+        self.put_published(dict(self.public(), asof="2026-10-01", window_from="2025-10-01"))
+        self.stops("scope", self.go, Tool(**good(status=(0, MOD + " M data/digest.json\n"))))
+
     def test_a_changed_held_or_remark_goes_up(self):
         self.put_published(dict(self.public(), held=5))
         self.assertEqual(self.go(Tool(**good(status=(0, MOD)))), "pushed")
@@ -596,6 +633,17 @@ class MovedMainTest(Case):
         self.assertEqual(self.go(git), "same")
         self.assertEqual(git.count("push"), 1)
 
+    def test_a_touch_on_the_moved_main(self):
+        git = self.moved(published=dict(self.public(), asof="2026-10-20", window_from="2025-10-20"))
+        self.assertEqual(self.go(git), "touched")                             # 새 main도 묵은 asof — 같은 바이트로 다시
+        self.assertEqual(git.count("push"), 2)
+        self.assertEqual(self.raw(), P.dump(self.public()))
+        self.clear()
+        self.put_published(dict(self.public(), asof="2026-10-20", window_from="2025-10-20"))
+        git = self.moved(published=self.public())                             # 그사이 다른 실행이 이미 새로 올렸다
+        self.assertEqual(self.go(git), "same")
+        self.assertEqual(git.count("push"), 1)
+
     def test_only_one_more_try(self):
         git = self.moved(push=1)
         self.stops("push", self.go, git)
@@ -671,6 +719,15 @@ class MainTest(Case):
         self.assertEqual(self.main(git), 0)
         self.assertEqual(git.names(), ["status", "status", "fetch", "checkout"])
         self.assertIn("result=same", self.logged()[0])
+
+    def test_touched_run_logs_its_own_result(self):
+        self.put_source(source())
+        self.put_published(dict(self.public(), asof="2026-10-20", window_from="2025-10-20"))
+        git = Tool(**good(status=[(0, ""), (0, ""), (0, MOD), (0, MOD)]))
+        self.assertEqual(self.main(git), 0)
+        self.assertEqual(git.count("push"), 1)
+        self.assertEqual(self.logged(), ["2026-11-04T17:50:00+09:00 [people_push] run code=ok result=touched asof=2026-11-04 "
+                                         "remarks=3 held=2 people=3 push_s=0"])
 
     def test_missing_source_changes_nothing(self):
         git = Tool(status=(0, ""))
@@ -842,6 +899,36 @@ class RealGitTest(unittest.TestCase):
         self.assertEqual(self.git(self.other, "rev-list", "--count", "origin/main").strip(), count)
         self.assertEqual(self.run_main(source(held=7)), 0)
         self.assertEqual(json.loads(self.on_main())["held"], 7)
+        self.assertEqual(self.status(), "")
+
+    def commits(self):
+        self.git(self.other, "fetch", "--quiet", "origin", "main")
+        return int(self.git(self.other, "rev-list", "--count", "origin/main").strip())
+
+    def test_days_later_the_same_content_is_touched_once(self):
+        # 생존 신호 — 같은 내용이 4일 넘게 지나면 asof만 새 커밋 하나. 그 뒤 며칠은 다시 커밋하지 않는다
+        self.assertEqual(self.run_main(source()), 0)
+        count = self.commits()
+        later = datetime.date(2026, 11, 9)
+
+        def at(day, stamp):
+            with open(self.src, "wb") as f:
+                f.write(enc(source(generated_at=stamp, window_from=day.replace(year=day.year - 1).isoformat())))
+            with redirect_stdout(io.StringIO()):
+                return P.main(["--repo-dir", self.pc, "--source", self.src, "--log", os.path.join(self.tmp, "push.log")],
+                              run=self.tool, python=sys.executable, today=day)
+        self.assertEqual(at(datetime.date(2026, 11, 8), "2026-11-08T13:00:00+09:00"), 0)           # 4일 — 아직
+        self.assertEqual(self.commits(), count)
+        self.assertEqual(at(later, "2026-11-09T13:00:00+09:00"), 0)                                 # 5일 — 한 번
+        self.assertEqual(self.commits(), count + 1)
+        self.assertEqual(self.git(self.other, "log", "-1", "--format=%s", "origin/main").strip(), "data: 2026-11-09 연준 인물 발언")
+        self.assertEqual(self.git(self.other, "diff", "--name-only", "origin/main~1", "origin/main").strip(), PATH)
+        doc = json.loads(self.on_main())
+        self.assertEqual((doc["asof"], doc["window_from"]), ("2026-11-09", "2025-11-09"))
+        self.assertEqual(doc["remarks"], json.loads(self.public(source()))["remarks"])
+        self.assertEqual(at(datetime.date(2026, 11, 10), "2026-11-10T13:00:00+09:00"), 0)          # 다음 날 — 다시 같다
+        self.assertEqual(self.commits(), count + 1)
+        self.assertIn("result=touched", open(os.path.join(self.tmp, "push.log"), encoding="utf-8").read())
         self.assertEqual(self.status(), "")
 
     def test_leftovers_of_both_publishers_are_cleaned(self):

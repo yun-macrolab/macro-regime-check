@@ -21,9 +21,19 @@
   (c) 월요일 요약           이번 슬롯이 월요일(UTC 월 22:17 — 몇 시간 늦게 돌아도 그 예약)이면, 문턱을 넘은 칸과 CONFIG 사유 칸을 모두.
   화면·출력의 일수(age)는 실행 날짜(UTC — 수집기가 failed_since를 적는 날짜와 같다) 기준 나이다.
 
+PC 층 나이 (2026-11-29 — PC에서만 도는 세 층은 멈춰도 공개 · CI 어디서도 알 수 없었다. 비공개 파이프라인이 11-21~28 멈췄을 때
+  연준 인물 띠의 날짜는 '내용 바뀐 날'이라 그대로였다). 층 이름은 일반화한 것이다(PC 작업 이름 · 경로는 싣지 않는다 — 공개 원칙):
+  remarks   data/people_remarks.json의 asof — 게시기(people_push)가 내용이 같아도 5~7일마다 새로 적는다. 나이 ≥ 10일이면 멈춤(stale)
+  fiweekly  data/fi_weekly.json의 asof — 새 호를 실은 날(주 한 번, 게시기가 파일을 통째로 쓴 날 · 호의 게시일 이후).
+            호가 하나도 없으면(두 출처 모두 내림) 보지 않는다. 나이 ≥ 21일이면 stale
+  picks     data/digest_picks.json의 date가 data/digest.json의 date보다 평일 판 PICKS_LAG(2)개 넘게 뒤(behind). '문턱에 닿은 날' =
+            AI 판 다음의 PICKS_LAG + 1번째 평일 — 그날을 since로, 문턱 0일로 같은 규칙(judge)에 넣는다. 일수는 AI 판부터 센다
+  셋 다 파일이 없으면 보지 않는다(그 층을 내린 것). 꼴이 어긋나면 읽지 못한 파일로 표에만 남긴다. 판정 규칙(문턱 첫 예약 · 월요일 요약)은
+  참고 카드와 같고, 출력도 같은 칸(ref_alert · ref_summary)에 <층>:<코드>:<일수>d 로 합친다(새 출력 칸 없음).
+
 출력(공개 Actions 로그 · 실행 요약에 남는다 — 카드 키 · 칸 키 · 사유 코드 · 일수만. 출처 오류 원문 · 주소 · 경로는 싣지 않는다):
-  --github-output  ref_alert=1(올릴 칸이 있다) 또는 0, ref_summary=<카드>.<칸>:<사유>:<일수>d 를 빈칸으로 이은 짧은 목록
-                   (SUMMARY_MAX개까지, 넘으면 +<남은 수>)
+  --github-output  ref_alert=1(올릴 칸이 있다) 또는 0, ref_summary=<카드>.<칸>:<사유>:<일수>d · <층>:<코드>:<일수>d 를 빈칸으로 이은
+                   짧은 목록(SUMMARY_MAX개까지, 넘으면 +<남은 수>)
   --step-summary   받지 못한 칸 모두의 표(카드 · 칸 · 사유 · 일수 · 문턱 · 올림) + 읽지 못한 카드 파일
   표준 출력        한 줄 요약. --event가 schedule이 아니면(수동 실행 등) 올릴 칸마다 ::warning:: — 메일은 alert 잡이
                    예약 실행에서만 낸다(daily.yml).
@@ -74,6 +84,9 @@ CARD_RE = re.compile(r"[a-z0-9_]{1,40}")
 KEY_RE = re.compile(r"[A-Za-z0-9_]{1,40}")
 CODE_RE = re.compile(r"[a-z_]{1,20}")
 DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+# PC 층(머리말) — 층 이름: (파일, 문턱 일수). picks는 평일 판 수로 센다(PICKS_LAG)
+LAYERS = {"remarks": ("people_remarks.json", 10), "fiweekly": ("fi_weekly.json", 21), "picks": ("digest_picks.json", 0)}
+PICKS_LAG = 2                                        # AI 요약 층이 규칙판보다 이만큼(평일 판)까지 뒤처지는 것은 둔다
 
 
 def _is_item(v):
@@ -171,6 +184,56 @@ def scan(data):
     return rows, broken
 
 
+def _read(path):
+    """JSON dict — 없으면 None, 읽지 못하거나 dict가 아니면 False."""
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return False
+    return doc if isinstance(doc, dict) else False
+
+
+def weekdays_after(day, n):
+    """day 다음의 n번째 평일."""
+    while n:
+        day += datetime.timedelta(days=1)
+        n -= day.weekday() < 5
+    return day
+
+
+def weekdays_between(older, newer):
+    """older 다음 날부터 newer까지(newer 포함)의 평일 수."""
+    return sum((older + datetime.timedelta(days=i)).weekday() < 5 for i in range(1, (newer - older).days + 1))
+
+
+def layer_rows(data):
+    """(rows, broken) — PC 층(LAYERS)마다 멈춘 것으로 볼 줄. rows의 꼴은 scan과 같고 item이 None(층 — 칸이 없다), shown은 일수를 셀 날."""
+    rows, broken = [], []
+    docs = {name: _read(os.path.join(data, f)) for name, (f, _) in LAYERS.items()}
+    for name in ("remarks", "fiweekly"):
+        doc = docs[name]
+        if doc is None or (name == "fiweekly" and doc and doc.get("reports") == []):
+            continue                                 # 층을 내렸다(파일 없음 · 두 출처 모두 내림)
+        day = _day(doc.get("asof")) if doc else None
+        if day is None:
+            broken.append(name)
+            continue
+        rows.append({"card": name, "item": None, "code": "stale", "since": day, "limit": LAYERS[name][1]})
+    picks = docs["picks"]
+    if picks is not None:
+        rule = _read(os.path.join(data, "digest.json"))
+        ai, edition = (_day(picks.get("date")) if picks else None), (_day(rule.get("date")) if rule else None)
+        if ai is None or (rule is not None and edition is None):
+            broken.append("picks")
+        elif edition and weekdays_between(ai, edition) > PICKS_LAG:
+            rows.append({"card": "picks", "item": None, "code": "behind", "since": weekdays_after(ai, PICKS_LAG + 1),
+                         "limit": LAYERS["picks"][1], "shown": ai})
+    return rows, broken
+
+
 def judge(rows, now):
     """rows에 나이(age — 실행 날짜 기준)와 올리는 까닭(why — limit · config · monday)을 붙인다. 판정은 슬롯 날짜로(머리말)."""
     now = now.astimezone(datetime.timezone.utc)
@@ -180,7 +243,7 @@ def judge(rows, now):
     monday = slot.weekday() == 0
     for r in rows:
         since = r.pop("since")
-        r["age"] = (now.date() - since).days
+        r["age"] = (now.date() - r.pop("shown", since)).days
         age = (day - since).days
         config = r["code"] in CONFIG.get(r["card"], ())
         why = []
@@ -195,6 +258,8 @@ def judge(rows, now):
 
 
 def token(r):
+    if r["item"] is None:                            # PC 층 — 층:코드:일수
+        return f"{r['card']}:{r['code']}:{r['age']}d"
     return f"{r['card']}.{r['item']}:{r['code']}:{r['age']}d"
 
 
@@ -208,13 +273,24 @@ def summary_line(picked):
 WHY_TEXT = {"limit": "문턱 첫날", "config": "설정 사유 첫날", "monday": "월요일 요약"}
 
 
-def table(rows, broken):
-    out = ["### 참고 카드 수신 상태", ""]
+def ages_line(layers):
+    """PC 층마다 지금 나이 — 멈추지 않은 날에도 실행 요약에 한 줄(층 이름 · 일수 · 문턱만)."""
+    if not layers:
+        return None
+    return "PC 층 나이: " + " · ".join(f"{r['card']} {r['age']}일" + (f"(문턱 {r['limit']}일)" if r["limit"] else
+                                                                    f"(평일 {PICKS_LAG}판 넘게 뒤)") for r in layers)
+
+
+def table(rows, broken, layers=()):
+    out = ["### 참고 카드 · PC 층 수신 상태", ""]
+    ages = ages_line(layers)
+    if ages:
+        out += [ages, ""]
     if not rows and not broken:
         return "\n".join(out + ["받지 못한 칸 없음", ""])
     out += ["| 카드 | 칸 | 사유 | 일수 | 문턱 | 올림 |", "|---|---|---|---|---|---|"]
-    for r in sorted(rows, key=lambda r: (-r["age"], r["card"], r["item"])):
-        out.append(f"| {r['card']} | {r['item']} | {r['code']} | {r['age']} | {r['limit']} | "
+    for r in sorted(rows, key=lambda r: (-r["age"], r["card"], r["item"] or "")):
+        out.append(f"| {r['card']} | {r['item'] or '(PC 층)'} | {r['code']} | {r['age']} | {r['limit']} | "
                    f"{' · '.join(WHY_TEXT[w] for w in r['why']) or '—'} |")
     for card in broken:
         out.append(f"| {card} | — | 파일을 읽지 못함 | — | — | — |")
@@ -241,18 +317,23 @@ def main(argv=None, environ=None):
         ap.error("--now에는 시간대가 있어야 한다")
     now = now.astimezone(datetime.timezone.utc)
     rows, broken = scan(a.data)
-    rows = judge(rows, now)
-    picked = sorted((r for r in rows if r["why"]), key=lambda r: (r["card"], r["item"]))
+    more, gone = layer_rows(a.data)
+    judged = judge(rows + more, now)
+    broken += gone
+    layers = [r for r in judged if r["item"] is None]
+    # PC 층은 늘 한 줄씩 생긴다 — 문턱을 넘었거나 올릴 때만 '받지 못한 칸'으로 센다(나이는 실행 요약의 한 줄에)
+    rows = [r for r in judged if r["item"] is not None or r["why"] or r["age"] >= r["limit"]]
+    picked = sorted((r for r in rows if r["why"]), key=lambda r: (r["card"], r["item"] or ""))
     line = summary_line(picked)
     print(f"[ref_health] 받지 못한 칸 {len(rows)} · 올릴 칸 {len(picked)} · 읽지 못한 카드 파일 {len(broken)}"
           + (f" — {line}" if line else ""))
     if a.event != "schedule":
         for r in picked:
-            print(f"::warning::참고 카드가 오래 받지 못함(수동 실행 — 메일 없음): {token(r)}")
+            print(f"::warning::{'PC 층이 멈춤' if r['item'] is None else '참고 카드가 오래 받지 못함'}(수동 실행 — 메일 없음): {token(r)}")
     for card in broken:
-        print(f"::warning::참고 카드 파일을 읽지 못함: {card}")
+        print(f"::warning::{'PC 층' if card in LAYERS else '참고 카드'} 파일을 읽지 못함: {card}")
     _append(a.github_output, f"ref_alert={1 if picked else 0}\nref_summary={line}\n")
-    _append(a.step_summary, table(rows, broken))
+    _append(a.step_summary, table(rows, broken, layers))
     return 0
 
 

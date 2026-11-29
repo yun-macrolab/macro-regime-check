@@ -43,6 +43,11 @@ watch      수집하지 않는다(텔레그램 요청 0회). main의 data/digest
     11-09 판을 '없다'고 알렸다). 그보다 새 판이 main에 있으면 그것으로 된다.
   - main에 그 판(또는 더 새 판)이 없으면 missing=true, 종료코드 1(실행을 실패로 끝낸다).
   - main에는 있는데 페이지가 다르거나 읽히지 않으면 redeploy=true(배포만 다시), 같으면 false. 종료코드 0.
+  - AI 요약 층(main의 data/digest_picks.json — PC에서만 만든다)의 date가 나왔어야 할 판보다 앞이거나 파일이 없거나 날짜를 못 읽으면
+    ::warning:: 한 줄과 실행 요약(--step-summary) 한 줄만 남긴다 — 실행을 실패로 올리지 않는다(규칙판은 멀쩡하고, 오래가면 아침
+    점검 ref_health의 picks가 메일로 한 번 올린다. 2026-11-29 — PC가 그 판에 AI 층을 못 올린 날을 아무도 몰랐다). 날짜만 찍는다.
+    다만 그 판의 이튿날 PICKS_UNTIL(08:00 KST) 전이면 경고 대신 ::notice::와 '아직 올라올 수 있음' 줄 — PC의 예약 작업이 23:30 ·
+    이튿날 07:30에도 돌아 규칙판 수집이 늦은 날은 22:41 감시 뒤에 AI 층이 정상으로 올라온다(검토 2026-11-29).
 
 출력은 공개 Actions 로그에 남는다 — 정해 둔 낱말(true·false·사유·단계 이름)만 찍는다.
 사용법: python scripts/evening/evening_run.py pipeline [--work .work/evening] [--out 폴더] [--data data] [--replay] [--now ISO]
@@ -50,6 +55,7 @@ watch      수집하지 않는다(텔레그램 요청 0회). main의 data/digest
         python scripts/evening/evening_run.py why --status _evening/digest_status.json [--previous data/digest_status.json]
                                                  [--data data] [--github-output 파일]
         python scripts/evening/evening_run.py watch --page-url https://<소유자>.github.io/<저장소> [--data data] [--now ISO]
+                                                   [--step-summary 파일]
 """
 import argparse
 import datetime
@@ -267,11 +273,50 @@ def due_edition(now, late=None):
     return None
 
 
+def picks_date(data):
+    """main의 AI 요약 층 날짜(digest_picks.json의 date) — 없거나 못 읽으면 None."""
+    try:
+        doc = S.read_json(os.path.join(data, "digest_picks.json"), None)
+        day = doc.get("date") if isinstance(doc, dict) else None
+        return datetime.date.fromisoformat(day).isoformat() if isinstance(day, str) and len(day) == 10 else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+PICKS_UNTIL = "08:00"                               # 판의 이튿날 이 시각(KST) 전에는 AI 층이 아직 올라올 수 있다(PC 07:30 실행)
+
+
+def _picks_check(a, due, now):
+    """나왔어야 할 판에 AI 요약 층이 없으면 경고 한 줄 · 실행 요약 한 줄(실패로 올리지 않는다). 있으면 아무것도 찍지 않는다.
+    판의 이튿날 PICKS_UNTIL(KST) 전이면 PC의 뒤 실행이 아직 올릴 수 있어 ::notice::로 낮춘다."""
+    have = picks_date(a.data)
+    if have is not None and have >= due:
+        return False
+    last = have or "없음"
+    h, m = map(int, PICKS_UNTIL.split(":"))
+    day = datetime.date.fromisoformat(due) + datetime.timedelta(days=1)
+    if S.parse_iso(S.iso(now)) < datetime.datetime(day.year, day.month, day.day, h, m, tzinfo=S.KST):
+        print(f"::notice::나왔어야 할 판({due})의 AI 요약 층이 아직 없다(마지막 AI 판 {last}) — PC의 23:30 · 이튿날 07:30 실행이 "
+              f"아직 올릴 수 있다(이튿날 {PICKS_UNTIL} KST 뒤에 돈 감시만 경고한다)")
+        if a.step_summary:
+            with open(a.step_summary, "a", encoding="utf-8") as f:
+                f.write(f"- AI 요약 층 아직 없음(이튿날 {PICKS_UNTIL} KST까지 올라올 수 있음): 나왔어야 할 판 {due} · 마지막 AI 판 {last}\n")
+        return True
+    print(f"::warning::나왔어야 할 판({due})에 AI 요약 층이 없다(마지막 AI 판 {last}) — 규칙판은 그대로다. "
+          "PC의 저녁 예약 작업과 그 로그를 본다(오래가면 아침 점검이 메일로 한 번 올린다)")
+    if a.step_summary:
+        with open(a.step_summary, "a", encoding="utf-8") as f:
+            f.write(f"- AI 요약 층 없음: 나왔어야 할 판 {due} · 마지막 AI 판 {last}\n")
+    return True
+
+
 def watch(a, opener=None):
     now = _clock(a)
     url = _page_address(a.page_url, int(now.timestamp()))
     main_st = _status(S.read_json(os.path.join(a.data, "digest_status.json"), None))
     due = due_edition(now, main_st["expect"]["late_kst"]) if main_st else None
+    if due:
+        _picks_check(a, due, now)
     if not (main_st and due and main_st["edition"] >= due and main_st["published"]):
         _emit(a.github_output, "watch", redeploy=False, missing=True)
         return 1
@@ -301,6 +346,7 @@ def main(argv=None, run=subprocess.run, opener=None):
         x.add_argument("--github-output", default=None, help="결과를 덧붙여 쓸 파일(Actions의 $GITHUB_OUTPUT)")
     for x in (p, w):
         x.add_argument("--now", default=None, help="실행 시각(ISO +09:00, 기본: 지금)")
+    w.add_argument("--step-summary", default=None, help="AI 요약 층이 빠진 날 한 줄을 덧붙일 실행 요약 파일(워크플로: $GITHUB_STEP_SUMMARY)")
     a = ap.parse_args(argv)
     if a.cmd == "why":
         return why(a)

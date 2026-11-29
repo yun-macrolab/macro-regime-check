@@ -982,7 +982,8 @@ const RM = {
   tags: ["블랙아웃 중 — 전언 확인", "기준선 초안"],
   reviews: ["draft", "approved"],
   limits: { topic: 40, why: 120, conditional: 80, source: 40, title: 80 },
-  words: 15, cut: "…", basisMax: 4, basisText: 120, pathMax: 80, perPerson: 30, maxItems: 400, windowDays: 365, show: 8, strip: 10
+  words: 15, cut: "…", basisMax: 4, basisText: 120, pathMax: 80, perPerson: 30, maxItems: 400, windowDays: 365, show: 8, strip: 10,
+  staleDays: 10                                           // 마지막 확인이 이보다 묵으면 띠에 덧붙인다 — 게시기가 5~7일마다 갱신(TOUCH_DAYS), 아침 점검의 문턱과 같다
 };
 const VS_LOOK = { "평소와 같음": ["same", "■"], "평소보다 매파": ["hawk", "▲"], "평소보다 비둘기": ["dove", "▼"], "새 주제": ["new", "◆"] };
 const RM_INVISIBLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u;      // 제어 · 서식(폭 없는 글자) · 줄/문단 구분 · 짝 없는 서로게이트
@@ -1106,9 +1107,9 @@ function paintStrip() {
   if (!box) { box = el("section", { id: "rm-strip", class: "rm-strip", "aria-labelledby": "h-rm-strip" }); $("caveat").after(box); }
   const ok = remarks.state === "ok", list = ok ? remarks.list.slice(0, RM.strip) : [];
   const head = el("div", { class: "rm-strip-h" }, el("h2", { id: "h-rm-strip", text: "최근 발언 — 기준선 대비(자동 분류)" }),
-    ok ? el("span", { class: "rm-count", title: "보류 = 내보내지 않은 발언(화자 확인 대기 · 사람이 내린 것). 노트북에서 평일 저녁에 다시 확인하고, 내용이 같으면 날짜는 그대로입니다.",
-      text: `내용 바뀐 날 ${remarks.asof} · ${remarks.list.length}건 · 보류 ${remarks.held}`
-        + (Date.parse(todayKST()) - Date.parse(remarks.asof) > 14 * 864e5 ? " · 14일 넘게 새 발언 없음" : "") }) : null);
+    ok ? el("span", { class: "rm-count", title: "보류 = 내보내지 않은 발언(화자 확인 대기 · 사람이 내린 것). 노트북에서 평일 저녁에 다시 확인합니다 — 내용이 바뀌면 그날, 같으면 5~7일마다 이 날짜만 새로 적습니다. 10일 넘게 그대로면 갱신이 멈춘 것입니다.",
+      text: `마지막 확인 ${remarks.asof}(내용이 같으면 5~7일마다 갱신) · ${remarks.list.length}건 · 보류 ${remarks.held}`
+        + (Date.parse(todayKST()) - Date.parse(remarks.asof) > RM.staleDays * 864e5 ? ` · ${RM.staleDays}일 넘게 확인 없음 — 갱신이 멈췄을 수 있음` : "") }) : null);
   const body = remarks.state === "wait" ? rmNone("자동 발언 기록을 읽는 중…") : !list.length ? rmNone("자동 발언 기록 없음")
     : el("ol", { class: "rm-rows" }, ...list.map(r => el("li", { class: "rm-row" }, el("time", { text: r.said_on }), rmWho(byKey[r.who]),
       el("span", { class: "rm-venue", text: r.venue }), rmHearsay(r), vsChip(r.vs_base), r.topic ? el("span", { class: "rm-topic", text: r.topic }) : null,

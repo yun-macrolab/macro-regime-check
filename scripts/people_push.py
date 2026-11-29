@@ -13,7 +13,12 @@
             아무것도 건드리지 않고 Stop("dirty").
   load      원본(--source)을 읽어 약속(꼴 · 열거값 · 길이 · id 규칙 · 날짜 · 명단 · 개수 · 크기)대로 검사한다 → 공개 꼴(generated_at 대신
             asof = 그 날짜)로 바꾼다. 명단은 그 폴더의 site/people-data.js의 key. 하나라도 어긋나면 Stop("file") — 아무것도 올리지 않는다.
-  publish   올라가 있는 파일과 remarks · held가 같으면 "same"(asof만 다를 때 커밋 없음) → 파일을 쓰고 → 바뀐 것이 그 한 줄뿐인가 →
+  publish   올라가 있는 파일과 remarks · held가 같으면 "same"(asof만 다를 때 커밋 없음) — 다만 올라 있는 asof보다 새 asof가 TOUCH_DAYS(4)일
+            넘게 새로우면 "touched"(평일 5~7일마다의 생존 신호 — 같은 내용에 asof · window_from만 새 것으로 커밋한다. 2026-11-29: asof가 '내용 바뀐 날'
+            이라 비공개 파이프라인이 멈춰도 그대로여서 멈춘 것을 아무도 몰랐다. 새 asof는 원본의 generated_at 날짜다 — 원본이 멈추면
+            asof도 멈춰 아침 점검(ref_health — 10일)이 알린다. 원본도 PC 실행도 평일뿐이라 처음 둔 7일은 금요일 기준일이 월요일(10일)에야
+            새로 적혀 그날 실행 한 번만 빠져도 거짓 메일이 났다 — 4일이면 PC 실행이 한 번 빠져도 8일, 두 번 빠져도 9일 안에 닿는다,
+            검토 2026-11-29) → 파일을 쓰고 → 바뀐 것이 그 한 줄뿐인가 →
             다시 읽어 검사(다시 쓴 바이트와 같은가) → 공개 전 검사(scripts/check_blind.py) → 작업 폴더가 origin/main의 끝인가 →
             커밋('data: YYYY-MM-DD 연준 인물 발언') → 커밋 1개 · 파일 1개인가 → push(gh 로그인을 빌린다).
             push가 거절됐고 그사이 main이 움직였으면 한 번만 다시: 새 main의 명단으로 다시 보고(맞지 않으면 Stop("moved")) 같은 바이트를
@@ -28,7 +33,7 @@
 
 사용법:  python -X utf8 scripts/people_push.py --repo-dir <게시 전용 폴더> --source <원본 json> [--dry-run] [--log 파일]
   --dry-run  git을 부르지 않는다 — 검사하고 <repo>/.work/people_dry/people_remarks.json에 공개 꼴을 쓴다(로그도 그 폴더에).
-종료코드: 0 올렸거나(pushed) 같다(same) / 2 올리지 않았다(Stop) / 1 예상하지 못한 실패
+종료코드: 0 올렸거나(pushed · touched) 같다(same) / 2 올리지 않았다(Stop) / 1 예상하지 못한 실패
 로그: 한 실행에 한 줄, 사용자 폴더의 .macro-notes/people-push.log — 코드 · 개수 · 날짜뿐이다(파일의 글은 싣지 않는다).
   push를 했으면 줄 끝에 push_s=걸린 초(다시 한 것까지 합한 정수) — pre-push 훅의 전체 기록 검사가 기록과 함께 느는 추세를 본다.
 약속(두 저장소가 같아야 한다): 아래 상수들 — 비공개 쪽의 짝 테스트가 견준다.
@@ -81,6 +86,8 @@ KEY_RE = re.compile(r"[a-z]+", re.ASCII)
 PATH = "data/people_remarks.json"
 ROSTER = "site/people-data.js"
 MESSAGE = "data: {date} 연준 인물 발언"
+TOUCH_DAYS = 4                                              # 내용이 같아도 올라 있는 asof가 이보다 묵으면 asof만 새로 커밋(생존 신호 —
+                                                            # 평일 달력에서 5~7일마다. 아침 점검 문턱 10일보다 PC 실행 두 번만큼 앞)
 # 인증은 gh 로그인을 빌린다 — 앞의 빈 값이 다른 credential helper(저장된 열쇠)를 지운다(picks_push와 같다)
 PUSH = ("-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", "push", "origin", "HEAD:main")
 STATUS = ("-c", "core.quotePath=false", "status", "--porcelain", "--untracked-files=all")
@@ -392,6 +399,23 @@ def _same(repo, doc):
     return old is not None and old.get("remarks") == doc["remarks"] and old.get("held") == doc["held"]
 
 
+def _stale(repo, doc):
+    """내용은 같은데 올라 있는 asof가 새 asof보다 TOUCH_DAYS일 넘게 묵었는가(읽을 수 없는 날짜면 묵은 것으로 본다)."""
+    old = _published(repo) or {}
+    try:
+        then = datetime.date.fromisoformat(old.get("asof"))
+    except (TypeError, ValueError):
+        return True
+    return (datetime.date.fromisoformat(doc["asof"]) - then).days > TOUCH_DAYS
+
+
+def _fresh(repo, doc):
+    """올릴 까닭 — None(내용이 다르다) · "same"(같다 — 커밋 없음) · "touched"(같지만 asof가 묵었다 — asof만 새로)."""
+    if not _same(repo, doc):
+        return None
+    return "touched" if _stale(repo, doc) else "same"
+
+
 def _write(repo, raw):
     """임시 파일(.work/ — git 제외)에 쓰고 바꿔치기한다. 죽어도 data/에 반쯤 쓴 파일이나 .tmp가 남지 않는다."""
     tmp_dir = os.path.join(repo, ".work", "people_push")
@@ -454,10 +478,12 @@ def push_facts(spent):
 
 
 def publish(repo, doc, keys, today, run=subprocess.run, python=sys.executable, spent=None, clock=time.monotonic):
-    """검사를 지난 공개 꼴 doc을 main에 올린다 → "pushed" · "same". 올리지 않고 멈출 때는 Stop(코드). sync 뒤에만 부른다.
-    spent = push마다 걸린 초를 쌓을 목록(없으면 재지 않는다)."""
-    if _same(repo, doc):
+    """검사를 지난 공개 꼴 doc을 main에 올린다 → "pushed" · "touched"(내용은 같고 asof만 새로 — 생존 신호) · "same".
+    올리지 않고 멈출 때는 Stop(코드). sync 뒤에만 부른다. spent = push마다 걸린 초를 쌓을 목록(없으면 재지 않는다)."""
+    why = _fresh(repo, doc)
+    if why == "same":
         return "same"
+    done = why or "pushed"
     raw = dump(doc)
     _write(repo, raw)
     line = _only_ours(run, repo)
@@ -473,7 +499,7 @@ def publish(repo, doc, keys, today, run=subprocess.run, python=sys.executable, s
     base = here[1]
     _commit(run, repo, doc["asof"])
     if _push(run, repo, spent, clock):
-        return "pushed"
+        return done
     _git(run, repo, "fetch", "fetch", "--quiet", "origin", "main")
     if _git(run, repo, "commits", "rev-parse", "origin/main").strip() == base:
         raise Stop("push")                                     # main은 그대로인데 거절됐다(인증 · 훅 · 네트워크) — 다시 해도 같다
@@ -483,14 +509,16 @@ def publish(repo, doc, keys, today, run=subprocess.run, python=sys.executable, s
         check_public(raw, new_keys, today)                     # 새 main의 명단으로 다시 — 그사이 빠진 사람이 있으면 올리지 않는다
     except (Stop, Bad):
         raise Stop("moved") from None
-    if _same(repo, doc):
+    why = _fresh(repo, doc)
+    if why == "same":
         return "same"
+    done = why or "pushed"
     _write(repo, raw)
     if _only_ours(run, repo) is None:
         return "same"
     _commit(run, repo, doc["asof"])
     if _push(run, repo, spent, clock):
-        return "pushed"
+        return done
     raise Stop("push")
 
 

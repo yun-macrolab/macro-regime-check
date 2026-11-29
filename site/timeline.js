@@ -15,6 +15,8 @@
    사이트(github.io)는 link()의 허용 목록 밖이라 주소를 글자로만 적고, 커밋과 저장소는 github.com 링크로 잇는다.
    자료는 꼴을 하나하나 본다(schema 1 · 정해 둔 판정 글 · 월요일 날짜 · ISO 시각 · 커밋 sha · 유한한 숫자): 꼴이 어긋난 주는 건너뛰고,
    파일 꼴(schema · 약속 · 주 목록)이 어긋나면 아무것도 그리지 않는다. 자료 글에 예측 · 권유 · 채점 낱말이 있으면 그 글은 싣지 않는다.
+   두 주 사이의 빈 주와 함께, 맨 위 주의 끝이 오늘(KST)보다 7일 넘게 앞이면 그 위에 '기록 없음 — N주(마지막 주 …)' 줄을 둔다(2026-11-29 —
+   공개 기록이 멈춰도 맨 위 '진행 중' 주가 정상처럼 보였다).
    화면의 내 글은 합니다체, 자료 파일의 약속 문장(protocol.text)은 자료 그대로(한다체) 접은 칸에 싣는다. 자료 파일의 notice(한다체)는
    LABEL과 겹쳐 싣지 않는다. */
 "use strict";
@@ -244,19 +246,32 @@ window.TimelineView = (() => {
     return el("tr", { class: "tl-gap" }, el("th", { scope: "row" }, ...weekSpan(from, to.slice(5)), n > 1 ? el("small", {}, `${n}주`) : null),
       el("td", { colspan: String(cols - 1) }, "공개 기록이 없는 주입니다."));
   }
+  // 맨 위 주에서 오늘까지의 빈칸(2026-11-29 — 공개 기록이 11-21~28 멈췄을 때 맨 위 '진행 중' 주가 정상처럼 보였다). 맨 위 주의 끝이
+  // 오늘(KST 날짜)보다 7일 넘게 앞이면 그 위에 한 줄 — 끝난 빈 주의 수와 마지막 주. gapRow와 같은 꼴
+  function staleRow(top, today, cols) {
+    if (!top || !day(today)) return null;
+    const from = plusDays(top.week, 7);
+    const n = Math.floor((Date.parse(today + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / (7 * 86400000));
+    if (n < 1) return null;
+    return el("tr", { class: "tl-gap tl-stale" },
+      el("th", { scope: "row" }, ...weekSpan(from, plusDays(from, 7 * n - 1).slice(5)), n > 1 ? el("small", {}, `${n}주`) : null),
+      el("td", { colspan: String(cols - 1) }, `기록 없음 — ${n}주(마지막 주 ${top.week})`));
+  }
   // 확정한 주의 출발 점(첫 짝 · 첫 기간의 칸에서) — 같은 날을 나눈 주끼리 결과가 같다
   function startOf(w, p) {
     if (!w.confirmed) return null;
     for (const x of p.pairs) for (const h of p.horizons) { const c = outcome(w, h, x.block); if (c && day(c.start)) return c.start; }
     return null;
   }
-  function weekTable(weeks, p, src, lpNamed) {
+  function weekTable(weeks, p, src, lpNamed, today) {
     const head = ["주(월~일)", "확정 시각 · 고친 칸",
       ...p.pairs.flatMap(x => [`${BLOCK[x.block]} 판정(Total)`, ...p.horizons.map(h => `${h}주 뒤 ${x.label}`)]),
       "사이트 규칙 · 국면 후보 · 운영자 FLAG", "L×P(칸) — 오늘 다시 계산"];
     const byStart = {};
     for (const w of weeks) { const s = startOf(w, p); if (s) (byStart[s] = byStart[s] || []).push(w.week); }
     const rows = [];
+    const stale = staleRow(weeks[0], today, head.length);
+    if (stale) rows.push(stale);
     weeks.forEach((w, i) => {
       if (i) { const g = gapRow(weeks[i - 1].week, w.week, head.length); if (g) rows.push(g); }
       const s = startOf(w, p), same = s ? byStart[s].filter(x => x !== w.week) : [];
@@ -416,8 +431,11 @@ window.TimelineView = (() => {
       src.skipped ? ` · 꼴이 어긋나 쓰지 않은 판 ${src.skipped}개` : "");
   }
 
-  function render(d) {
+  // now — 시각(밀리초, 기본: 지금). 화면은 넘기지 않고, 테스트가 시계를 고정한다
+  function render(d, now) {
     try {
+      const at = Number.isFinite(now) ? now : Date.now();
+      const today = new Date(at + KST_HOURS * 36e5).toISOString().slice(0, 10);
       const wrap = document.getElementById("timeline-wrap");
       if (!wrap || !isObj(d) || d.schema !== 1 || !Array.isArray(d.weeks)) return false;
       const p = protocolOf(d.protocol);
@@ -434,7 +452,7 @@ window.TimelineView = (() => {
           el("p", { class: "tl-label" }, LABEL),
           summaryLine(weeks),
           keyList(p),
-          weekTable(weeks, p, src, lpNamed),
+          weekTable(weeks, p, src, lpNamed, today),
           summaryTable(d, p),
           basisLine(p, charts),
           p.text.length ? el("details", { class: "rule-detail ledger-text" },

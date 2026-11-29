@@ -142,7 +142,7 @@ test('page strip shows the latest ten with the fixed label, newest first', async
   assert.equal(caveat.parent.kids[caveat.parent.kids.indexOf(caveat) + 1], strip);
   const text = strip.textContent;
   assert.match(text, /^최근 발언 — 기준선 대비\(자동 분류\)/);
-  assert.match(text, /내용 바뀐 날 2026-11-04 · 14건 · 보류 2/);
+  assert.match(text, /마지막 확인 2026-11-04\(내용이 같으면 5~7일마다 갱신\) · 14건 · 보류 2/);
   assert.match(text, new RegExp('자동 분류 — ' + LABEL + '기준선\\(사람마다 기준일 · 확인함/초안\\)' + TAIL));
   assert.doesNotMatch(text, /운영 규칙/);
   const rows = byClass(strip, 'rm-row');
@@ -153,12 +153,14 @@ test('page strip shows the latest ten with the fixed label, newest first', async
   assert.deepEqual(rows.slice(0, 2).map(r => byClass(r, 'rm-who')[0].textContent), [name('cook'), name('warsh')]);   // 같은 날은 사람 순
   assert.match(rows[0].textContent, /투표.*▲ 평소보다 매파.*10월 결정/);
   assert.match(rows[1].textContent, /“rates find the cracks”/);
-  // 내용 바뀐 날이 오늘(브라우저 시계의 KST 날짜)보다 14일 넘게 지났을 때만 띠의 셈 끝에 덧붙인다
-  for (const [now, more] of [['2026-11-18T23:59:00+09:00', ''], ['2026-11-19T00:00:00+09:00', ' · 14일 넘게 새 발언 없음']]) {
+  // 마지막 확인(게시기가 내용이 같아도 5~7일마다 새로 적는다 — 2026-11-29)이 오늘(브라우저 시계의 KST 날짜)보다 10일 넘게 지났을 때만
+  // 띠의 셈 끝에 덧붙인다 — 갱신이 멈춘 것
+  for (const [now, more] of [['2026-11-14T23:59:00+09:00', ''], ['2026-11-15T00:00:00+09:00', ' · 10일 넘게 확인 없음 — 갱신이 멈췄을 수 있음']]) {
     const at = boot(file(MANY), '', null, Date.parse(now));
     await settle();
-    assert.equal(byClass(at.strip(), 'rm-count')[0].textContent, '내용 바뀐 날 2026-11-04 · 14건 · 보류 2' + more, now);
+    assert.equal(byClass(at.strip(), 'rm-count')[0].textContent, '마지막 확인 2026-11-04(내용이 같으면 5~7일마다 갱신) · 14건 · 보류 2' + more, now);
   }
+  assert.match(byClass(strip, 'rm-count')[0].attrs.title, /같으면 5~7일마다 이 날짜만 새로 적습니다\. 10일 넘게 그대로면 갱신이 멈춘 것입니다\./);
 });
 
 test('a name in the strip opens that person file', async () => {
@@ -266,7 +268,7 @@ test('bad items are skipped, good ones stay', async () => {
   const good = [remark('warsh', '2026-10-20'), remark('cook', '2026-10-20'), remark('warsh', '2026-10-20')];   // 셋째는 겹침 — 빠진다
   const t = boot(file([...bad, ...good]));
   await settle();
-  assert.match(t.strip().textContent, /내용 바뀐 날 2026-11-04 · 2건 · 보류 2/);
+  assert.match(t.strip().textContent, /마지막 확인 2026-11-04\(내용이 같으면 5~7일마다 갱신\) · 2건 · 보류 2/);
   assert.equal(byClass(t.strip(), 'rm-row').length, 2);
   assert.equal(byClass(t.sec(), 'rm').length, 1);
 });

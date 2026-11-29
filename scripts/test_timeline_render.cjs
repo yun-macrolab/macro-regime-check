@@ -36,7 +36,9 @@ function load(opts={}){
  vm.runInContext(SRC,ctx);
  return {api:ctx.window.TimelineView,lp:ctx.window.LpCard,ids,wrap:ids['timeline-wrap']};
 }
-const draw=(d,opts)=>{const t=load(opts);const ok=t.api.render(d);return Object.assign(t,{ok});};
+// 시계는 지은 자료를 만든 때로 고정한다(맨 위 주가 진행 중인 날) — 날이 지나도 '기록 없음' 줄이 저절로 생기지 않게
+const NOW=Date.parse('2026-11-19T07:31:00+09:00');
+const draw=(d,opts={})=>{const t=load(opts);const ok=t.api.render(d,opts.now===undefined?NOW:opts.now);return Object.assign(t,{ok});};
 const tableOf=(root,c)=>walk(root,n=>n.tag==='table'&&(n.attrs.class||'').split(' ').includes(c))[0];
 const capOf=(root,table)=>cls(root,'ledger-cap').find(p=>p.attrs.id===table.attrs['aria-labelledby']);
 const bodyRows=t=>tags(tags(t,'tbody')[0],'tr');
@@ -153,6 +155,27 @@ test('full render: heading, chip, label line, summary sentence and the week tabl
  assert.deepEqual(cls(wrap,'tl-lplabel').map(p=>p.textContent),["'L×P(칸)' 열의 칸 이름: "+lp.LABEL]);
  assert.ok(!STRAY.test(wrap.textContent),wrap.textContent);
  assert.ok(!wrap.textContent.includes(timeline().notice));                            // 자료 파일의 notice(한다체)는 되풀이하지 않는다
+});
+
+test("above the newest week: a 'no record' line when its end is more than 7 days before today (KST), counting the ended empty weeks",()=>{
+ // 2026-11-21~28 공개 기록이 멈췄을 때 맨 위 '11-16 진행 중' 주가 정상처럼 보였다(2026-11-29). 끝(11-22)에서 7일까지는 그대로
+ const top=(now)=>bodyRows(tableOf(draw(timeline(),{now:Date.parse(now)}).wrap,'tl-table'))[0];
+ for(const now of ['2026-11-19T07:31:00+09:00','2026-11-29T23:59:00+09:00','2026-11-29T14:59:00Z'])
+  assert.equal(cells(top(now))[0],'2026-11-16 ~ 11-22진행 중',now);
+ const one=top('2026-11-30T00:00:00+09:00');                                         // KST 월요일 0시 — 11-23 주가 끝났다
+ assert.equal(one.attrs.class,'tl-gap tl-stale');                                    // gapRow와 같은 꼴(같은 무늬)
+ assert.deepEqual(cells(one),['2026-11-23 ~ 11-29','기록 없음 — 1주(마지막 주 2026-11-16)']);
+ assert.equal(one.kids[1].attrs.colspan,'9');
+ assert.equal(one.kids[0].attrs.scope,'row');
+ assert.deepEqual(cells(top('2026-12-09T12:00:00+09:00')),['2026-11-23 ~ 12-062주','기록 없음 — 2주(마지막 주 2026-11-16)']);
+ const t=draw(timeline(),{now:Date.parse('2026-12-09T12:00:00+09:00')});
+ const rows=bodyRows(tableOf(t.wrap,'tl-table'));
+ assert.equal(cells(rows[1])[0],'2026-11-16 ~ 11-22진행 중');                           // 그 아래는 그대로
+ assert.equal(rows.filter(r=>(r.attrs.class||'').split(' ').includes('tl-gap')).length,2);   // 맨 위 빈칸 + 두 주 사이 빈 주
+ assert.ok(!STRAY.test(t.wrap.textContent));
+ // 주 목록이 비면 줄이 없다 · 시계가 깨지면 지금으로
+ assert.ok(!draw(Object.assign(timeline(),{weeks:[]}),{now:Date.parse('2027-01-01T00:00:00Z')}).wrap.textContent.includes('기록 없음 —'));
+ assert.ok(draw(timeline(),{now:NaN}).ok);
 });
 
 test('a confirmed week row: lock time in KST with the commit link and edited cells, verdict and Total next to its outcomes, site with the operator FLAG, L×P',()=>{

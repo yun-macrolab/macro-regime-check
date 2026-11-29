@@ -311,16 +311,19 @@ class Page:
 
 class WatchTest(unittest.TestCase):
     NOW = "2026-10-08T22:41:00+09:00"
+    LATE = "2026-10-09T08:00:00+09:00"                    # 판의 이튿날 08:00 — PC의 07:30 실행 뒤(AI 층이 없으면 경고)
     URL = "https://example-owner.github.io/example-repo"
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.data, self.gh = os.path.join(self.tmp.name, "data"), os.path.join(self.tmp.name, "github_output")
-        put(self.data, {"digest_status.json": fx("status")})
+        self.summary = os.path.join(self.tmp.name, "step_summary")
+        put(self.data, {"digest_status.json": fx("status"), "digest_picks.json": fx("picks")})    # AI 요약 층도 그 판에 있다
 
     def watch(self, page, now=None, url=None):
-        argv = ["watch", "--data", self.data, "--page-url", url or self.URL, "--now", now or self.NOW, "--github-output", self.gh]
+        argv = ["watch", "--data", self.data, "--page-url", url or self.URL, "--now", now or self.NOW, "--github-output", self.gh,
+                "--step-summary", self.summary]
         code, text = quiet("evening_run", lambda v: E.main(v, opener=page), argv)
         out = {}
         if os.path.exists(self.gh):
@@ -392,6 +395,69 @@ class WatchTest(unittest.TestCase):
                 "2026-10-13T03:00:00+09:00": "2026-10-12"}
         self.assertEqual({t: E.due_edition(S.parse_iso(t)) for t in want}, want)
         self.assertEqual(E.due_edition(S.parse_iso("2026-10-08T21:00:00+09:00"), "20:30"), "2026-10-08")   # 상태 파일의 마감 시각을 따른다
+
+    def test_a_missing_ai_layer_only_warns(self):
+        # 2026-11-29 — PC가 그 판에 AI 요약 층을 못 올린 날. 규칙판은 멀쩡하니 실패로 올리지 않고 경고 · 실행 요약 한 줄만
+        self.assertEqual(fx("picks")["date"], F.EDITION)
+        cases = {"어제 판의 AI 층": fx("picks") | {"date": "2026-10-07"}, "파일 없음": None, "날짜가 깨짐": fx("picks") | {"date": "어제"},
+                 "꼴이 다름": [1, 2]}
+        for name, doc in cases.items():
+            with self.subTest(name):
+                path = os.path.join(self.data, "digest_picks.json")
+                if os.path.exists(path):
+                    os.remove(path)
+                if doc is not None:
+                    S.write_json(path, doc)
+                if os.path.exists(self.summary):
+                    os.remove(self.summary)
+                code, out, text = self.watch(Page(self.body()), now=self.LATE)
+                self.assertEqual((code, out), (0, {"redeploy": "false", "missing": "false"}))   # 실패로 올리지 않는다
+                last = "2026-10-07" if name == "어제 판의 AI 층" else "없음"
+                self.assertEqual(text.splitlines()[0], f"::warning::나왔어야 할 판(2026-10-08)에 AI 요약 층이 없다(마지막 AI 판 {last}) — "
+                                 "규칙판은 그대로다. PC의 저녁 예약 작업과 그 로그를 본다(오래가면 아침 점검이 메일로 한 번 올린다)")
+                self.assertNotIn("::error::", text)
+                with open(self.summary, encoding="utf-8") as f:
+                    self.assertEqual(f.read(), f"- AI 요약 층 없음: 나왔어야 할 판 2026-10-08 · 마지막 AI 판 {last}\n")
+        put(self.data, {"digest_picks.json": fx("picks") | {"date": "2026-10-09"}})     # 더 새 AI 판도 된다
+        os.remove(self.summary)
+        for now in (self.NOW, self.LATE):
+            code, out, text = self.watch(Page(self.body()), now=now)
+            self.assertEqual((code, text), (0, "[evening_run] watch redeploy=false missing=false\n"))
+            self.assertFalse(os.path.exists(self.summary))
+
+    def test_before_the_next_morning_a_missing_ai_layer_is_only_a_notice(self):
+        # 검토(2026-11-29) — PC의 예약 작업은 23:30 · 이튿날 07:30에도 돈다. 규칙판 수집이 늦은 날은 22:41 감시 뒤에 AI 층이 정상으로
+        # 올라오므로, 판의 이튿날 08:00 KST 전에는 경고 대신 알림 줄. 그 뒤에 늦게 돈 감시만 경고한다
+        self.assertEqual(E.PICKS_UNTIL, "08:00")
+        put(self.data, {"digest_picks.json": fx("picks") | {"date": "2026-10-07"}})
+        for now, warn in (("2026-10-08T22:41:00+09:00", False), ("2026-10-09T03:00:00+09:00", False),
+                          ("2026-10-09T07:59:59+09:00", False), ("2026-10-09T08:00:00+09:00", True),
+                          ("2026-10-09T12:00:00+09:00", True)):
+            with self.subTest(now):
+                if os.path.exists(self.summary):
+                    os.remove(self.summary)
+                code, out, text = self.watch(Page(self.body()), now=now)
+                self.assertEqual((code, out), (0, {"redeploy": "false", "missing": "false"}))   # 어느 쪽이든 실패로 올리지 않는다
+                first = text.splitlines()[0]
+                self.assertNotIn("::error::", text)
+                with open(self.summary, encoding="utf-8") as f:
+                    line = f.read()
+                if warn:
+                    self.assertTrue(first.startswith("::warning::나왔어야 할 판(2026-10-08)에 AI 요약 층이 없다(마지막 AI 판 2026-10-07)"),
+                                    first)
+                    self.assertEqual(line, "- AI 요약 층 없음: 나왔어야 할 판 2026-10-08 · 마지막 AI 판 2026-10-07\n")
+                else:
+                    self.assertEqual(first, "::notice::나왔어야 할 판(2026-10-08)의 AI 요약 층이 아직 없다(마지막 AI 판 2026-10-07) — "
+                                     "PC의 23:30 · 이튿날 07:30 실행이 아직 올릴 수 있다(이튿날 08:00 KST 뒤에 돈 감시만 경고한다)")
+                    self.assertNotIn("::warning::", text)
+                    self.assertEqual(line, "- AI 요약 층 아직 없음(이튿날 08:00 KST까지 올라올 수 있음): "
+                                           "나왔어야 할 판 2026-10-08 · 마지막 AI 판 2026-10-07\n")
+
+    def test_the_ai_layer_is_checked_even_when_the_edition_is_missing(self):
+        put(self.data, {"digest_status.json": fx("status") | {"edition": "2026-10-07"}, "digest_picks.json": fx("picks") | {"date": "2026-10-07"}})
+        code, out, text = self.watch(Page(self.body()), now=self.LATE)
+        self.assertEqual((code, out), (1, {"redeploy": "false", "missing": "true"}))
+        self.assertIn("::warning::나왔어야 할 판(2026-10-08)에 AI 요약 층이 없다(마지막 AI 판 2026-10-07)", text)
 
     def test_page_address_must_be_plain_https(self):
         for url in ("http://example-owner.github.io/example-repo", "https://user:pw@example.com/x", "https://example.com/x?y=1",

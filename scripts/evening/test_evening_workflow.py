@@ -294,6 +294,7 @@ class BoundaryTest(WorkflowCase):
         self.assertIn("- name: 나왔어야 할 판이 main과 공개 페이지에 있는지", job)  # 오늘 판이 아니다 — 22:41이 지난 마지막 평일의 판(ep-03)
         self.assertIn("evening_run.py watch --data data", job)
         self.assertIn('--page-url "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"', job)
+        self.assertIn('--github-output "$GITHUB_OUTPUT" --step-summary "$GITHUB_STEP_SUMMARY"', job)   # AI 요약 층이 빠진 날의 한 줄
         for word in ("pipeline", "tg_collect", "t.me", "upload-artifact", "git "):
             self.assertNotIn(word, job, word)
         self.assertIn(ON, condition(job))
