@@ -802,7 +802,8 @@ class StaticTest(unittest.TestCase):
         alert = wf[wf.index("\n  alert:"):]
         self.assertNotIn("supply", alert)                                                # 실패해도 알림을 띄우지 않는다(머리말)
         # 실패 알림이 없는 칸이라 페이지 표시가 곧 실패 신호 — 그 그리기 테스트가 배포 앞 검사에서 돈다
-        self.assertIn("node --test scripts/test_supply_ktb_render.cjs", wf[wf.index("\n  check:"):wf.index("\n  update:")])
+        import test_page_parse
+        self.assertEqual(test_page_parse.missing_in_node_job(wf, ["test_supply_ktb_render.cjs"]), [])   # 배포 앞의 검사 — tests 잡의 node 단계(2026-11-29 check 잡에서 옮겼다)
 
     def test_readme_counts(self):
         readme = self.read("README.md")

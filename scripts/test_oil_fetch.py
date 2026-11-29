@@ -895,7 +895,8 @@ class StaticTest(unittest.TestCase):
         self.assertLess(wf.index("id: oil"), wf.index("공개 전 검사(새 산출물 포함)"))
         self.assertLess(wf.index("id: oil"), wf.index("git add data"))
         self.assertNotIn("oil", wf[wf.index("\n  alert:"):])                    # 실패해도 알림을 띄우지 않는다
-        self.assertIn("node --test scripts/test_oil_render.cjs", wf[wf.index("\n  check:"):wf.index("\n  update:")])
+        import test_page_parse
+        self.assertEqual(test_page_parse.missing_in_node_job(wf, ["test_oil_render.cjs"]), [])   # 배포 앞의 검사 — tests 잡의 node 단계(2026-11-29 check 잡에서 옮겼다)
 
     def test_job_timeout_covers_the_step_limits(self):
         """update 잡: run 단계마다 제한이 있고, 잡 제한 = 모든 단계 제한의 합 + 여유 3분 이상 10분 이하(2026-11-29 — 전엔 주석의
@@ -913,6 +914,25 @@ class StaticTest(unittest.TestCase):
         commit = job[start:job.index("        run: |", start)]
         self.assertIn('GIT_HTTP_LOW_SPEED_LIMIT: "1000"', commit)                 # 멈춘 git 전송은 30초 만에 끊는다
         self.assertIn('GIT_HTTP_LOW_SPEED_TIME: "30"', commit)
+
+    def test_check_and_tests_jobs_follow_the_same_budget(self):
+        """check(핵심 관문)·tests(나머지) 잡도 같은 규칙(2026-11-29 감사 ci-2 — check는 10분 → 20분, 테스트가 늘어도 그날 판정이
+        잡 제한에 끊기지 않게). check의 마지막 두 단계는 공개 전 검사 → 핵심 테스트, 소요는 실행 요약에."""
+        jobs = workflow_jobs(self.read(".github", "workflows", "daily.yml"))
+        for name, want in (("check", 20), ("tests", 15)):
+            with self.subTest(job=name):
+                limit, total, missing = job_timeout_budget(jobs[name])
+                self.assertEqual(limit, want)
+                self.assertEqual(missing, [])
+                self.assertTrue(JOB_SLACK[0] <= limit - total <= JOB_SLACK[1], (limit, total))
+                self.assertRegex(jobs[name], r"\n    timeout-minutes: \d+ +# 모든 단계 제한의 합 \+ 여유 3분 이상 10분 이하\(")
+        steps = job_steps(jobs["check"])
+        self.assertEqual([s.get("name") for s in steps[-2:]], ["공개 전 검사", "핵심 테스트"])
+        self.assertEqual([s["timeout-minutes"] for s in steps[-2:]], [5, 5])
+        self.assertEqual(steps[-1]["run"], 'python scripts/ci_gate_tests.py core --summary "$GITHUB_STEP_SUMMARY"')
+        self.assertIn('>> "$GITHUB_STEP_SUMMARY"', jobs["check"][jobs["check"].index("name: 공개 전 검사"):])
+        self.assertEqual([s.get("name") for s in job_steps(jobs["tests"]) if "run" in s],
+                         ["PDF 읽기 의존성 설치", "나머지 Python 테스트", "node 테스트"])
 
     def test_step_reader(self):
         job = ("    timeout-minutes: 9   # 주석\n    steps:\n      - uses: actions/checkout@x # v1\n        with:\n          ref: a\n"

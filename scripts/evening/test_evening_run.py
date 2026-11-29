@@ -238,24 +238,28 @@ class PipelineTest(PipelineCase):
 
 
 class CalendarWarningTest(PipelineCase):
-    """일정표가 곧 끝나면 경고 한 줄 — 게시와 출력 값은 그대로다."""
+    """일정표의 낱말이 곧 끝나면 그 낱말 이름과 함께 경고 한 줄 — 게시와 출력 값은 그대로다(규칙은 test_calendar가 날짜를 넣어 본다)."""
 
-    def calendar(self, *days):
+    CYCLE = E.CAL_CYCLE["금통위"]
+
+    def calendar(self, *days, term="금통위"):
         put(self.data, {"calendar.json": {"schema": 1, "updated": "2026-10-01",
-                                          "events": [{"date": d, "time": None, "term": "금통위", "tier": "A"} for d in days]}})
+                                          "events": [{"date": d, "time": None, "term": term, "tier": "A"} for d in days]}})
 
     def test_warns_when_the_last_event_is_near_and_still_publishes(self):
         today = S.edition_date(S.parse_iso(F.NOW))
-        near = (datetime.date.fromisoformat(today) + datetime.timedelta(days=E.CAL_AHEAD - 1)).isoformat()
+        near = (datetime.date.fromisoformat(today) + datetime.timedelta(days=self.CYCLE - 1)).isoformat()
         self.calendar(today, near)
         code, text = self.run_pipeline(Runner(), "--now", F.NOW)
         self.assertEqual(code, 0, text)
-        self.assertIn(f"::warning::일정표(data/calendar.json)가 {near}에서 끝난다({E.CAL_AHEAD - 1}일 남음)", text)
+        self.assertIn(f"::warning::일정표(data/calendar.json)의 금통위 일정이 {near}에서 끝난다({self.CYCLE - 1}일 남음) — "
+                      f"주기 {self.CYCLE}일 안", text)
+        self.assertEqual(text.count("::warning::"), 1)
         self.assertEqual(self.outputs(), {"publish": "true", "alert": "false", "reason": "ok", "stage": "done"})
         self.assertEqual(F.leaks(text), [])
 
     def test_quiet_when_the_calendar_reaches_far_enough(self):
-        far = (datetime.date.fromisoformat(S.edition_date(S.parse_iso(F.NOW))) + datetime.timedelta(days=E.CAL_AHEAD)).isoformat()
+        far = (datetime.date.fromisoformat(S.edition_date(S.parse_iso(F.NOW))) + datetime.timedelta(days=self.CYCLE)).isoformat()
         self.calendar(far)
         code, text = self.run_pipeline(Runner(), "--now", F.NOW)
         self.assertEqual(code, 0, text)
@@ -266,7 +270,7 @@ class CalendarWarningTest(PipelineCase):
         gone, last = [(today - datetime.timedelta(days=d)).isoformat() for d in (9, 5)]
         self.calendar(gone, last)
         text = self.run_pipeline(Runner(), "--now", F.NOW)[1]
-        self.assertIn(f"::warning::일정표(data/calendar.json)가 {last}에서 끝났다(5일 지남)", text)
+        self.assertIn(f"::warning::일정표(data/calendar.json)의 금통위 일정이 {last}에서 끝났다(5일 지남)", text)
         self.assertNotIn("남음", text)                                           # 음수 날수를 '남음'으로 쓰지 않는다
         self.calendar((today - datetime.timedelta(days=1)).isoformat(), today.isoformat())
         self.assertIn(f"{today.isoformat()}에서 끝난다(0일 남음)", self.run_pipeline(Runner(), "--now", F.NOW)[1])   # 오늘이 마지막 일정
@@ -280,11 +284,11 @@ class CalendarWarningTest(PipelineCase):
     def test_the_real_calendar_is_read_with_the_edition_date(self):
         a = types.SimpleNamespace(data=S.DATA, now="2026-12-31T01:30:00+09:00")    # 자정을 넘긴 12-30 판의 재실행
         cal = S.read_json(os.path.join(S.DATA, "calendar.json"))
-        last = max(e["date"] for e in cal["events"])
-        with contextlib.redirect_stdout(io.StringIO()):
-            msg = E._calendar_warning(a)
-        left = (datetime.date.fromisoformat(last) - datetime.date(2026, 12, 30)).days
-        self.assertEqual(msg is None, left >= E.CAL_AHEAD)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            msgs = E._calendar_warning(a)
+        self.assertEqual(msgs, E.calendar_warnings(cal, datetime.date(2026, 12, 30)))   # 판 날짜(12-30)로 센다
+        self.assertEqual(out.getvalue(), "".join(m + "\n" for m in msgs))           # 줄마다 그대로 찍는다
 
 
 class Page:

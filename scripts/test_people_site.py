@@ -218,7 +218,8 @@ class ShellTest(unittest.TestCase):
         self.assertIn("node --test scripts/test_people_render.cjs", readme)
         with open(os.path.join(REPO, ".github", "workflows", "daily.yml"), encoding="utf-8") as f:
             wf = f.read()
-        self.assertIn("node --test scripts/test_people_render.cjs", wf[wf.index("\n  check:"):wf.index("\n  update:")])   # 배포 앞의 검사
+        import test_page_parse
+        self.assertEqual(test_page_parse.missing_in_node_job(wf, ["test_people_render.cjs"]), [])   # 배포 앞의 검사
 
     def test_missing_data_stops_with_a_message(self):
         js = read("people.js")

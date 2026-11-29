@@ -2,8 +2,9 @@
 
 무엇을:
   1. index.html의 src 없는 <script> 본문을 모두 꺼내 저장소 밖 임시 폴더에서 node --check로 컴파일한다(실행하지 않는다).
-  2. scripts/test_*.cjs가 daily.yml의 check 잡에 모두 적혀 있는지 본다
-     (test_study_*는 빼고 — test_study_site.py가 부른다).
+  2. scripts/test_*.cjs(test_study_*는 빼고 — test_study_site.py가 부른다)가 daily.yml의 tests 잡에서 모두 도는지 본다 —
+     tests 잡의 'python scripts/ci_gate_tests.py node' 줄이 이 파일의 node_test_names()를 그대로 돌린다(2026-11-29 check 잡에서
+     옮겼다. 전엔 check 잡에 'node --test scripts/<이름>' 줄을 하나씩 적었다).
   두 검사에는 일부러 망가뜨린 사본이 걸리는지 보는 덫이 하나씩 있다(저장소의 파일은 고치지 않는다).
 왜:  본 앱 스크립트에 'if (x {' 한 줄만 들어가도 사이트 전체가 빈 화면이 되는데 다른 테스트는 모두 통과했고,
      새 node 테스트를 만들고 daily.yml에 적지 않아도 잡는 검사가 없었다.
@@ -70,24 +71,30 @@ def compile_errors(node, blocks):
 
 
 def node_test_names():
-    """daily.yml이 직접 돌려야 하는 node 테스트 파일 이름."""
+    """daily.yml의 tests 잡이 돌려야 하는 node 테스트 파일 이름(ci_gate_tests.py node가 이 목록을 그대로 돌린다)."""
     return sorted(n for n in os.listdir(os.path.join(REPO, "scripts"))
                   if n.startswith("test_") and n.endswith(".cjs") and not n.startswith("test_study_"))
 
 
-def missing_in_check_job(workflow, names):
-    """names 가운데 check 잡에 'node --test scripts/<이름>' 줄이 없는 것(주석으로 막은 줄은 없는 것)."""
-    job = workflow[workflow.index("\n  check:"):workflow.index("\n  update:")]
-    return [n for n in names
-            if not re.search(rf"^\s*(?:run:\s*)?node --test scripts/{re.escape(n)}\s*(?:#.*)?$", job, re.M)]
+NODE_RUN = re.compile(r'^        run: python scripts/ci_gate_tests\.py node --summary "\$GITHUB_STEP_SUMMARY"$', re.M)
+
+
+def missing_in_node_job(workflow, names):
+    """names 가운데 daily.yml의 tests 잡이 돌리지 않는 것. tests 잡에 node 단계 줄(NODE_RUN — 주석으로 막은 줄은 없는 것)이
+    없으면 모두, 있으면 그 명령이 돌리는 목록(ci_gate_tests.node_names)에 없는 것. check · update 잡에 그 줄이 있어도 세지 않는다."""
+    import ci_gate_tests as CG
+    if not NODE_RUN.search(CG.workflow_jobs(workflow).get("tests", "")):
+        return list(names)
+    listed = set(CG.node_names())
+    return [n for n in names if n not in listed]
 
 
 def list_errors(workflow, names):
-    missing = missing_in_check_job(workflow, names)
+    missing = missing_in_node_job(workflow, names)
     if not missing:
         return []
-    return ["daily.yml의 check 잡에 없는 node 테스트: " + ", ".join(missing)
-            + " — '단위 테스트' 단계에 'node --test scripts/<이름>' 줄을 더한다"]
+    return ["daily.yml의 tests 잡이 돌리지 않는 node 테스트: " + ", ".join(missing)
+            + " — tests 잡의 'node 테스트' 단계(python scripts/ci_gate_tests.py node)를 되살린다"]
 
 
 class InlineScriptTest(unittest.TestCase):
@@ -127,18 +134,27 @@ class NodeTestListTest(unittest.TestCase):
         self.names = node_test_names()
         self.assertTrue(self.names, "scripts/에서 node 테스트를 하나도 찾지 못했다")
 
-    def test_every_node_test_is_in_the_check_job(self):
+    def test_every_node_test_is_in_the_tests_job(self):
         errors = list_errors(self.workflow, self.names)
         if errors:
             self.fail(errors[0])
 
     def test_trap_removed_line_is_caught(self):
-        before = missing_in_check_job(self.workflow, self.names)
-        name = next(n for n in self.names if n not in before)      # 지금 적혀 있는 것 하나의 줄을 지운다
-        trimmed, count = re.subn(rf"^[ \t]*node --test scripts/{re.escape(name)}\n", "", self.workflow, flags=re.M)
-        self.assertEqual(count, 1, name)
-        self.assertEqual(missing_in_check_job(trimmed, self.names), sorted(before + [name]))
-        self.assertIn(name, list_errors(trimmed, self.names)[0])
+        self.assertEqual(missing_in_node_job(self.workflow, self.names), [])
+        trimmed, count = NODE_RUN.subn("", self.workflow)                  # tests 잡의 node 줄을 지운다
+        self.assertEqual(count, 1)
+        self.assertEqual(missing_in_node_job(trimmed, self.names), self.names)
+        commented, count = NODE_RUN.subn(lambda m: "        # " + m.group(0).lstrip(), self.workflow)   # 주석으로 막아도
+        self.assertEqual(count, 1)
+        self.assertEqual(missing_in_node_job(commented, self.names), self.names)
+        jobs = self.workflow.split("\n  tests:\n", 1)                       # 줄이 다른 잡(check)으로 옮겨 가도
+        moved = NODE_RUN.sub("", jobs[1], count=1)
+        line = NODE_RUN.search(self.workflow).group(0)
+        check_end = jobs[0].index("\n\n  # 나머지 테스트")
+        elsewhere = jobs[0][:check_end] + "\n      - name: node\n" + line + jobs[0][check_end:] + "\n  tests:\n" + moved
+        self.assertEqual(missing_in_node_job(elsewhere, self.names), self.names)
+        self.assertEqual(missing_in_node_job(self.workflow, self.names + ["test_none.cjs"]), ["test_none.cjs"])
+        self.assertIn(self.names[0], list_errors(trimmed, self.names)[0])
 
 
 if __name__ == "__main__":

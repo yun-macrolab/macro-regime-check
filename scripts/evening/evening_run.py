@@ -18,8 +18,11 @@ pipeline   tg_collect → digest_cluster → digest_score → digest_build → d
     시작하면 아무 단계도 돌리지 않는다(채널 요청 0회): publish=false · alert=false · reason=late · stage=skip, 종료코드 0.
     몇 시간씩 늦게 온 예약 실행이 이튿날 아침이나 토요일에 새 날짜의 판을 내어 그날 저녁 PC의 실행을 막지 않게.
     수동 실행(workflow_dispatch — PC가 시작한 것 포함)은 이 규칙을 따르지 않는다(PC 쪽은 due가 먼저 거른다).
-  - 일정표(<data>/calendar.json)의 마지막 일정이 CAL_AHEAD일 안이면 Actions 경고 한 줄(날짜와 남은 날수, 지났으면 지난 날수)을 찍는다 —
-    일정표가 끝나면 '발표일 일치'·A급 낱말 점수·'다가오는 일정'의 달력 줄이 조용히 사라지므로. 실행은 막지 않는다.
+  - 일정표(<data>/calendar.json)를 낱말(term)마다 따로 보고, 그 낱말의 마지막 일정이 주기(CAL_CYCLE — 월간 45일 · 연 8회 회의 60일 ·
+    분기 100일, 표에 없는 낱말은 CAL_DEFAULT)일 안이면 낱말 이름과 함께 Actions 경고 한 줄(날짜와 남은 날수, 지났으면 지난 날수)을
+    찍는다 — 일정표가 끝나면 그 낱말의 '발표일 일치'·A급 낱말 점수·'다가오는 일정'의 달력 줄이 조용히 사라지므로. 실행은 막지 않는다
+    (실패로 두지 않는다 — CI 문도 막지 않는다). 2026-11-29 감사 cal-1: 전엔 일정표 전체의 마지막 날짜 하나만 봐서, 한국 CPI ·
+    GDP처럼 다른 낱말보다 먼저 끝나는 낱말(2027-01부터 빠진다)을 알리지 못했다.
   종료코드: 0 <out>에 게시할 것이 있다(publish=true) 또는 늦은 예약 실행이라 건너뛰었다(publish=false) / 1 게시할 것이 없다(실패)
 
 why        알림 사유 모으기(evening.yml collect의 같은 이름 단계 — 2026-11-29 워크플로의 인라인 코드를 옮겼다). 게시할 상태 파일
@@ -76,7 +79,15 @@ STAGES = ("collect", "cluster", "score", "build", "check", "done", "skip")
 SAME = ("edition", "checked_at", "published")       # 페이지와 main의 상태 파일에서 견주는 칸
 TIMEOUT = 20
 MAX_BYTES = 200_000
-CAL_AHEAD = 30                                       # 일정표의 마지막 일정까지 이 날수가 안 남으면 경고(실행은 그대로)
+# 일정표 낱말별 주기(일) — 그 낱말의 마지막 일정까지 이 날수가 안 남으면 경고(실행은 그대로). 다음 일정이 공표되기 전에 한 번은
+# 알리도록 '발표 간격 + 여유'로 잡았다. 낱말은 calendar.json에 실제로 있는 것(test_calendar가 빠짐없이 표에 있는지 본다)과
+# 사전에 있고 아직 일정표에 없는 월간 둘(미 CPI · 미 고용 — bls.gov를 읽으면 넣는다)
+CAL_CYCLE = {
+    "미 PCE": 45, "한국 CPI": 45, "미 CPI": 45, "미 고용": 45,   # 월간 — 발표 간격 약 30일(28~35일) + 보름
+    "FOMC": 60, "금통위": 60,                                    # 한 해 8번 회의 — 간격 6~9주(일정표에 63일도 있다). 마지막 회의 두 달 전부터 알린다
+    "한국 GDP": 100, "미 국채 발행계획": 100,                    # 분기 — 간격 약 90일+ 열흘(한국 GDP는 분기마다 속보 · 잠정 두 번이지만 주기는 분기)
+}
+CAL_DEFAULT = 45                                     # 표에 없는 낱말 — 가장 잦은 주기(월간)로 본다(일찍 알리는 쪽)
 STUCK = ("title", "rewind")                          # 스스로 풀리지 않는 채널 코드(제목 바뀜 · 글 번호 거꾸로)
 # 오래가는 실패를 메일로 한 번 올리는 판 수(이어서 안 읽힌 판 — fail_streak가 '정확히' 이 값인 판에만, 운영자 결정 2026-11-29)
 MAIL_AT = {"bond": 4,                                # 채권 그룹 채널 — 평일 4판(판 = 평일 저녁 하루, 주말 끼면 달력 6일)
@@ -151,24 +162,44 @@ def _fallback(a, run, stage):
     return 0 if ok else 1
 
 
+CAL_FIX = ("공식 일정 쪽에서 다음 일정을 읽어 calendar.json과 scripts/evening/test_calendar.py의 LEDGER·CHECKED를 같은 커밋에서 "
+           "고친다")
+
+
+def calendar_warnings(cal, today):
+    """검증한 일정표와 판 날짜(date) → 경고 줄 목록. 낱말마다 마지막 일정을 구해, 그날까지 남은 날수가 그 낱말의 주기
+    (CAL_CYCLE, 표에 없으면 CAL_DEFAULT)보다 적으면 한 줄 — 먼저 끝나는 낱말부터(같은 날이면 낱말 이름순). 일정이 하나도
+    없으면 '비어 있다' 한 줄. 날짜를 받아서 셈하므로 테스트가 오늘에 기대지 않는다."""
+    last = {}
+    for e in cal["events"]:
+        last[e["term"]] = max(last.get(e["term"], e["date"]), e["date"])
+    if not last:
+        return [f"::warning::일정표(data/calendar.json)가 비어 있다 — 그동안 '발표일 일치'와 '다가오는 일정'의 달력 줄이 비고 "
+                f"A급 낱말이 B급으로 센다. {CAL_FIX}"]
+    out = []
+    for term, end in sorted(last.items(), key=lambda kv: (kv[1], kv[0])):
+        cycle = CAL_CYCLE.get(term, CAL_DEFAULT)
+        left = (datetime.date.fromisoformat(end) - today).days
+        if left >= cycle:
+            continue
+        when = f"{end}에서 끝났다({-left}일 지남)" if left < 0 else f"{end}에서 끝난다({left}일 남음)"
+        out.append(f"::warning::일정표(data/calendar.json)의 {term} 일정이 {when} — 주기 {cycle}일 안. 그 뒤로는 {term}의 "
+                   f"'발표일 일치'와 '다가오는 일정'의 달력 줄이 비고 A급 낱말이 B급으로 센다. {CAL_FIX}")
+    return out
+
+
 def _calendar_warning(a):
-    """일정표가 CAL_AHEAD일 안에 끝나면 Actions 경고 한 줄을 찍고 그 글을 돌려준다(아니면 None). 일정표를 못 읽으면 조용히
-    넘긴다 — 그때는 점수 단계가 실패로 알린다. 날짜는 판 날짜로 센다(자정을 넘긴 재실행도 그 판의 날)."""
+    """일정표의 낱말마다 끝이 가까우면 Actions 경고 한 줄씩 찍고 그 줄 목록을 돌려준다(없으면 빈 목록). 일정표를 못 읽으면 조용히
+    넘긴다 — 그때는 점수 단계가 실패로 알린다. 날짜는 판 날짜로 센다(자정을 넘긴 재실행도 그 판의 날). 실행은 막지 않는다."""
     try:
         cal = S.validate_calendar(S.read_json(os.path.join(a.data, "calendar.json")))
         today = datetime.date.fromisoformat(S.edition_date(S.parse_iso(a.now) if a.now else datetime.datetime.now(S.KST)))
     except (OSError, ValueError, TypeError, KeyError):
-        return None
-    last = max((e["date"] for e in cal["events"]), default=None)
-    left = (datetime.date.fromisoformat(last) - today).days if last else None
-    if left is not None and left >= CAL_AHEAD:
-        return None
-    end = "비어 있다" if not last else f"{last}에서 끝났다({-left}일 지남)" if left < 0 else f"{last}에서 끝난다({left}일 남음)"
-    msg = (f"::warning::일정표(data/calendar.json)가 {end} — 그 뒤로는 '발표일 일치'와 '다가오는 일정'의 달력 줄이 비고 "
-           "A급 낱말이 B급으로 센다. 공식 일정 쪽에서 다음 일정을 읽어 calendar.json과 scripts/evening/test_calendar.py의 "
-           "LEDGER·CHECKED를 같은 커밋에서 고친다")
-    print(msg)
-    return msg
+        return []
+    msgs = calendar_warnings(cal, today)
+    for msg in msgs:
+        print(msg)
+    return msgs
 
 
 def pipeline(a, run=subprocess.run):

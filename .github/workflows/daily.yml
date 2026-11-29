@@ -1,7 +1,14 @@
-# 평일 아침 자동 갱신: 공개 전 검사·테스트 → FRED 수집·판정 → 공개본·상태 기록 → 봇 커밋 → Pages 배포
+# 평일 아침 자동 갱신: 공개 전 검사·핵심 테스트 → FRED 수집·판정 → 공개본·상태 기록 → 봇 커밋 → (나머지 테스트 통과 시) Pages 배포
 #
 # 순서와 이유
-#   check   모든 실행에서 먼저. 공개 전 검사(check_blind)와 단위 테스트가 통과해야 뒤로 간다.
+#   check   모든 실행에서 먼저. 공개 전 검사(check_blind — 전체 기록, 마지막 방어선)와 핵심 Python 테스트가 통과해야 뒤로 간다.
+#           핵심 = update 잡이 실제로 돌리는 모듈(그 잡의 'python scripts/<이름>.py'와 그것들이 import하는 scripts/ 모듈)을 import하는
+#           테스트 + 까닭을 적은 몇 개(공개 전 검사 · 해시 고정 · 관문 · 가드) — 목록은 scripts/ci_gate_tests.py의 CORE(분류 규칙과
+#           완전성은 scripts/test_ci_gate_tests.py가 본다). 나머지(화면 · README · 인물 · 공부 · 용어 · 노트 화면 · node 그리기)는 tests
+#           잡으로 뺐다(2026-11-29 감사 ci-2 — 전엔 README 숫자 · 화면 문구 테스트 하나만 깨져도 그날 판정 · 상태 · data/history가 모두
+#           빠졌고, 그날 기록은 나중에 만들 수 없다. check 소요도 7주 사이 17초 → 94초). 잡 제한 20분(전엔 10분) = 모든 단계 제한의
+#           합 + 여유 3분 이상 10분 이하(update와 같은 규칙). 공개 전 검사와 핵심 테스트의 소요는 실행 요약에 한 줄씩 남는다.
+#           한계: 나누기는 파일 단위라 핵심 파일 안의 README 숫자 · site/index.html 배선 단언(카드 StaticTest 등)은 아직 check에 남는다.
 #           예약·수동 실행은 가지의 '지금' 끝을 받아 그 커밋을 update에 넘긴다(evening.yml의 check와 같다 — 같은 그룹의 앞 실행을
 #           기다린 사이 main이 움직였을 수 있다. 실행이 걸린 때의 커밋에서 시작하면 기다리던 수동 실행이 앞 실행의 봇 커밋과
 #           data/status.json에서 rebase 충돌을 낸다 — 2026-11-10 점검 shell-06).
@@ -14,6 +21,13 @@
 #           last_success가 지금 이전의 마지막 예약 시각(UTC 월~금 22:17 — site/index.html의 lastScheduledRun과 같은 규칙, 여유 시간 0)
 #           뒤) update·배포를 건너뛰고 ::notice::만 남긴다(PC의 수동 실행이 먼저 낸 판을 몇 시간 늦은 예약 실행이 다시 내지 않게).
 #           수동·push 실행은 건너뛰지 않는다. 파일을 못 읽거나 칸이 모자라면 건너뛰지 않는다(지금처럼 돈다).
+#   tests   나머지 Python 테스트(ci_gate_tests.py rest)와 node 테스트 전부(ci_gate_tests.py node — 목록은 test_page_parse.
+#           node_test_names). check 다음에(needs: check — check가 기록한 그 커밋에서, 공개 전 검사를 통과한 커밋만) update와 나란히
+#           돈다. check와 나란히 돌리지 않는 까닭: 예약 · 수동 실행은 check가 '지금' 끝을 받아 커밋을 정하므로, 따로 받으면 다른 커밋을
+#           테스트할 수 있다. update는 이 잡을 기다리지 않는다 — 실패해도 그날 수집 · 판정 · 상태 기록 · 봇 커밋(data/)은 그대로 남는다.
+#           배포(pages_build)는 이 잡의 성공을 요구한다(push · 예약 · 수동 모두) — 검사 안 된 site/를 내보내지 않는다. 실패하면 alert가
+#           메일(사이트는 직전 판). check와 같은 잡 환경(MRC_SKIP_REAL_DATA=1)이라 관문 격리 규칙도 같다. '오늘 판 이미 있음'으로
+#           건너뛴 예약 실행에서는 돌지 않는다(배포할 것이 없다). 잡 제한도 같은 합계 규칙.
 #   update  예약·수동 실행에서만. 수집·공개본 생성은 실패해도 멈추지 않고(continue-on-error) 상태 파일에 실패를 남긴다
 #           → 페이지는 직전 공개본 + 실패 배너를 보여 준다. 새 산출물까지 다시 검사한 뒤에만 커밋한다.
 #           run 단계마다 제한(timeout-minutes)을 둔다(2026-11-29 — 전엔 수집·공개본·그래프·상태 기록·공개 전 검사·봇 커밋에 없어, 하나가
@@ -89,14 +103,16 @@
 #           실행 시작(check의 started) · 예약 슬롯 · 지연(분, 예약 실행만)을 status.json의 refs · run에 더하고 실행 요약에 표로 쓴다
 #           (2026-11-29 — status.json은 실행마다 커밋되므로 git log가 단계 결과 · 예약 지연의 영구 장부가 된다. 화면은 이 칸을 읽지 않는다).
 #   pages_build  data/·site/만 조립해 Pages 아티팩트로 올린다. 스크립트·원자료(.work/)는 배포하지 않는다. 권한은 읽기뿐.
+#           check와 tests가 모두 성공해야 돈다(머리말 tests).
 #           push 실행은 조립 직전에 main의 끝을 다시 받아, 그사이 main이 그 커밋보다 앞서 나갔으면 올리기·배포를 건너뛴다(2026-11-04 검토
 #           push-4) — 같은 그룹에서 기다리던 push 실행이 예약 실행이 방금 배포한 봇 커밋(아침 자료) 뒤에 옛 커밋을 다시 배포하지 않게.
 #           더 새 커밋은 그것을 올린 실행이 배포한다(PC의 push는 제 push 실행, 봇 커밋은 그 예약 실행). 끝을 받지 못하면 그대로 배포한다.
 #   deploy  pages_build가 올린 아티팩트를 배포만 한다(Pages·OIDC 권한과 github-pages 환경은 이 잡에만). 올리기와 배포를 다른 잡으로
 #           나눈 것은 같은 잡에서 올린 0.3~0.5초 뒤 배포가 아티팩트 목록을 비어 있게 읽어 실패했기 때문이다(2026-11-24·25 세 번 —
 #           actions/deploy-pages#451과 같은 꼴). 첫 배포가 실패하면 30초 쉬고 한 번만 다시 배포하고, 그것도 실패하면 잡이 실패한다.
-#   alert   수집·생성·그래프·국고채 참고 자료·한국 시장 자료가 실패한 날, 봇 커밋 뒤 실자료 테스트가 실패한 날, 그리고 Pages
-#           올리기·배포가 실패한 날(push 실행 포함 — 사이트는 직전 판으로 남는다)은 마지막에 실행을 실패로 끝내 GitHub 알림 메일을 받는다.
+#   alert   수집·생성·그래프·국고채 참고 자료·한국 시장 자료가 실패한 날, 봇 커밋 뒤 실자료 테스트가 실패한 날, 나머지 테스트(tests)가
+#           실패한 날(배포를 건너뛰었다 — 예약 · 수동 실행이면 data/는 커밋됨), 그리고 Pages 올리기·배포가 실패한 날(push 실행 포함 —
+#           사이트는 직전 판으로 남는다)은 마지막에 실행을 실패로 끝내 GitHub 알림 메일을 받는다.
 #           참고 카드 수신 상태(ref_alert)는 예약 실행에서만 메일로 올린다 — 수동 실행은 점검 단계의 ::warning::만 남는다.
 #
 # 원자료 캐시(actions/cache)는 쓰지 않는다 — 재배포가 제한된 시리즈(S&P·ICE·Moody's) 원값이 러너 밖에 남지 않게.
@@ -122,7 +138,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20        # 모든 단계 제한의 합 + 여유 3분 이상 10분 이하(머리말 check — scripts/test_oil_fetch.py가 단계를 읽어 본다)
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
       skip: ${{ steps.dup.outputs.skip }}
@@ -133,6 +149,7 @@ jobs:
       # 이 실행이 실제로 시작한 때(UTC) — 예약 실행은 이것과 예약 슬롯의 차이가 지연이다(상태 기록의 run, 머리말 update)
       - name: 실행 시작 기록
         id: started
+        timeout-minutes: 1
         run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%S+00:00)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -141,11 +158,13 @@ jobs:
           ref: ${{ github.event_name == 'push' && github.sha || github.ref }}
       - name: 검사한 커밋 기록
         id: sha
+        timeout-minutes: 1
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       # 브랜치·태그는 위 checkout이 받는다. notes만 더 받는다.
       # PR 참조(refs/pull)는 받지 않는다 — 이 저장소는 PR을 쓰지 않고, 남이 연 PR이 검사를 영구히 막거나
       # (지울 수 없는 참조) 공개 로그로 검사어를 떠보는 통로가 되지 않게.
       - name: notes 받기
+        timeout-minutes: 1
         run: git fetch --quiet origin '+refs/notes/*:refs/notes/*'
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -154,6 +173,7 @@ jobs:
       - name: 오늘 판이 이미 main에 있는지(예약 실행만)
         id: dup
         if: github.event_name == 'schedule'
+        timeout-minutes: 1
         run: |
           python - <<'PY'
           import datetime, json, os
@@ -176,32 +196,52 @@ jobs:
               f.write(f"skip={'true' if skip else 'false'}\n")
           PY
       - name: PDF 읽기 의존성 설치
+        timeout-minutes: 2
         run: python -m pip install -r requirements.txt
+      # 소요(초)와 종료코드를 실행 요약에 한 줄 — 검사어 · 경로는 싣지 않는다
       - name: 공개 전 검사
+        timeout-minutes: 5
         env:
           BLIND_PATTERNS: ${{ secrets.BLIND_PATTERNS }}
-        run: python scripts/check_blind.py
-      - name: 단위 테스트
         run: |
-          python -m unittest discover -s scripts
-          node --test scripts/test_korea_health.cjs
-          node --test scripts/test_notes_render.cjs
-          node --test scripts/test_oil_render.cjs
-          node --test scripts/test_macro_render.cjs
-          node --test scripts/test_ai_invest_render.cjs
-          node --test scripts/test_tp_render.cjs
-          node --test scripts/test_liquidity_render.cjs
-          node --test scripts/test_fedbs_render.cjs
-          node --test scripts/test_credit_render.cjs
-          node --test scripts/test_cds_render.cjs
-          node --test scripts/test_ois_render.cjs
-          node --test scripts/test_people_render.cjs
-          node --test scripts/test_supply_ktb_render.cjs
-          node --test scripts/test_supply_card_render.cjs
-          node --test scripts/test_ledger_render.cjs
-          node --test scripts/test_lp_render.cjs
-          node --test scripts/test_timeline_render.cjs
-          node --test scripts/test_fiweekly_render.cjs
+          start=$SECONDS
+          rc=0
+          python scripts/check_blind.py || rc=$?
+          echo "- 공개 전 검사(전체 기록): $((SECONDS - start))초 · 종료코드 $rc" >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      # 핵심 Python 테스트(목록은 scripts/ci_gate_tests.py의 CORE — 머리말 check). 개수 · 소요 · 결과를 실행 요약에 한 줄
+      - name: 핵심 테스트
+        timeout-minutes: 5
+        run: python scripts/ci_gate_tests.py core --summary "$GITHUB_STEP_SUMMARY"
+
+  # 나머지 테스트 — update는 기다리지 않고, 배포(pages_build)는 이 잡의 성공을 요구한다(머리말 tests)
+  tests:
+    needs: check
+    if: needs.check.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15        # 모든 단계 제한의 합 + 여유 3분 이상 10분 이하(머리말 check)
+    permissions:
+      contents: read
+    env:
+      MRC_SKIP_REAL_DATA: "1"   # check와 같은 잡 환경(머리말 check) — 실자료 테스트는 update의 봇 커밋 뒤에 돈다
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.sha }}   # check가 검사한 그 커밋
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.13"
+      - name: PDF 읽기 의존성 설치
+        timeout-minutes: 2
+        run: python -m pip install -r requirements.txt
+      - name: 나머지 Python 테스트
+        timeout-minutes: 5
+        run: python scripts/ci_gate_tests.py rest --summary "$GITHUB_STEP_SUMMARY"
+      # 앞 단계가 실패해도 돈다 — 한 실행에서 두 쪽의 실패를 함께 본다
+      - name: node 테스트
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: python scripts/ci_gate_tests.py node --summary "$GITHUB_STEP_SUMMARY"
 
   update:
     needs: check
@@ -484,9 +524,9 @@ jobs:
           fi
 
   pages_build:
-    needs: [check, update]
+    needs: [check, tests, update]
     if: >-
-      always() && needs.check.result == 'success' &&
+      always() && needs.check.result == 'success' && needs.tests.result == 'success' &&
       (github.event_name == 'push' || needs.update.outputs.publish == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -555,10 +595,10 @@ jobs:
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   alert:
-    needs: [update, pages_build, deploy]
+    needs: [tests, update, pages_build, deploy]
     if: >-
       always() &&
-      (needs.pages_build.result == 'failure' || needs.deploy.result == 'failure' ||
+      (needs.tests.result == 'failure' || needs.pages_build.result == 'failure' || needs.deploy.result == 'failure' ||
        (needs.update.result == 'success' &&
         (needs.update.outputs.ok != 'true' || needs.update.outputs.charts == 'failure' ||
          needs.update.outputs.ktb == 'failure' || needs.update.outputs.korea == 'failure' ||
@@ -580,12 +620,16 @@ jobs:
           EVENT: ${{ github.event_name }}
           BUILD: ${{ needs.pages_build.result }}
           DEPLOY: ${{ needs.deploy.result }}
+          TESTS: ${{ needs.tests.result }}
         run: |
+          if [ "$TESTS" = "failure" ]; then
+            echo "::error::나머지 테스트(tests 잡 — 화면 · README · 인물 · node 그리기) 실패 — 검사 안 된 site/는 배포하지 않았다(사이트는 직전 판). 예약 · 수동 실행이면 수집 · 판정 · 상태 기록과 data/ 봇 커밋은 그대로 됐다. 고친 뒤 push하면 그 실행이 배포한다. 원인은 tests 잡의 로그"
+          fi
           if [ "$BUILD" = "failure" ] || [ "$DEPLOY" = "failure" ]; then
             echo "::error::Pages 배포 실패(올리기 $BUILD · 배포 $DEPLOY, 재시도 포함) — 사이트는 직전 판을 보여 준다. main의 자료는 그대로이니 이 워크플로를 수동 실행하거나 다음 push가 다시 배포한다. 원인은 pages_build·deploy 잡의 로그"
           fi
           if [ "$UPDATE" != "success" ]; then
-            exit 1                  # push 실행 등 update가 돌지 않은 실행 — 아래 갱신 칸은 비어 있다(배포 실패만 알린다)
+            exit 1                  # push 실행 등 update가 돌지 않은 실행 — 아래 갱신 칸은 비어 있다(테스트 · 배포 실패만 알린다)
           fi
           if [ "$KOREA" = "failure" ]; then
             echo "::error::한국 시장 자료 일부 수신 실패 — korea.json의 항목별 상태와 마지막 성공일 확인"

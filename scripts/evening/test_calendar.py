@@ -128,5 +128,84 @@ class CalendarTest(unittest.TestCase):
             self.assertEqual(to_kst(local), (date, time), term)
 
 
+class CalendarEndTest(unittest.TestCase):
+    """낱말별 끝 경고(evening_run.calendar_warnings, 2026-11-29 감사 cal-1) — 날짜를 넣어 센다(실제 오늘에 기대지 않는다).
+    전엔 일정표 전체의 마지막 날짜 하나만 봐서, 다른 낱말보다 먼저 끝나는 낱말(한국 CPI · GDP)을 알리지 못했다."""
+
+    @staticmethod
+    def cal(*rows):
+        return {"schema": 1, "updated": CHECKED, "events": [{"date": d, "time": None, "term": t, "tier": "A"} for d, t in rows]}
+
+    @staticmethod
+    def day(iso, plus=0):
+        return datetime.date.fromisoformat(iso) + datetime.timedelta(days=plus)
+
+    def setUp(self):
+        import evening_run as E
+        self.E = E
+
+    def test_every_term_in_the_calendar_has_a_cycle(self):
+        terms = {e["term"] for e in S.read_json(os.path.join(S.DATA, "calendar.json"))["events"]}
+        self.assertTrue(terms)
+        self.assertEqual(sorted(terms - set(self.E.CAL_CYCLE)), [], "주기 표(evening_run.CAL_CYCLE)에 없는 낱말 — 발표 주기를 적는다")
+        import digest_rules as R
+        self.assertEqual(sorted(set(self.E.CAL_CYCLE) - set(R.TERMS)), [])          # 표의 낱말은 모두 사전 낱말
+        self.assertEqual(sorted(set(self.E.CAL_CYCLE.values())), [45, 60, 100])     # 월간 · 연 8회 회의 · 분기
+        self.assertEqual(self.E.CAL_DEFAULT, 45)
+
+    def test_each_term_is_judged_on_its_own_end(self):
+        today = self.day("2026-11-29")
+        cal = self.cal(("2026-12-31", "한국 CPI"), ("2027-11-25", "금통위"), ("2027-12-22", "미 PCE"))
+        msgs = self.E.calendar_warnings(cal, today)                                 # 전체의 끝(2027-12-22)은 멀어도
+        self.assertEqual(len(msgs), 1)
+        self.assertTrue(msgs[0].startswith("::warning::일정표(data/calendar.json)의 한국 CPI 일정이 2026-12-31에서 끝난다(32일 남음)"
+                                           " — 주기 45일 안."), msgs[0])
+        self.assertIn("그 뒤로는 한국 CPI의 '발표일 일치'", msgs[0])
+        self.assertIn("LEDGER·CHECKED", msgs[0])
+
+    def test_the_cycle_is_the_boundary(self):
+        for term, cycle in self.E.CAL_CYCLE.items():
+            with self.subTest(term=term):
+                today = self.day("2027-03-01")
+                quiet = self.cal(("2027-01-01", term), (self.day("2027-03-01", cycle).isoformat(), term))
+                self.assertEqual(self.E.calendar_warnings(quiet, today), [])         # 마지막 일정까지 주기만큼 남으면 조용하다
+                near = self.cal((self.day("2027-03-01", cycle - 1).isoformat(), term))
+                (msg,) = self.E.calendar_warnings(near, today)
+                self.assertIn(f"의 {term} 일정이 ", msg)
+                self.assertIn(f"({cycle - 1}일 남음) — 주기 {cycle}일 안", msg)
+
+    def test_several_terms_warn_separately_soonest_first(self):
+        today = self.day("2026-11-29")
+        cal = self.cal(("2026-12-09", "한국 GDP"), ("2026-12-31", "한국 CPI"), ("2027-02-03", "미 국채 발행계획"),
+                       ("2027-11-18", "FOMC"), ("2026-11-20", "미 고용"))
+        msgs = self.E.calendar_warnings(cal, today)
+        self.assertEqual([m.split("의 ", 1)[1].split(" 일정이 ")[0] for m in msgs], ["미 고용", "한국 GDP", "한국 CPI", "미 국채 발행계획"])
+        self.assertIn("미 고용 일정이 2026-11-20에서 끝났다(9일 지남)", msgs[0])
+        self.assertNotIn("남음", msgs[0])
+        self.assertIn("한국 GDP 일정이 2026-12-09에서 끝난다(10일 남음) — 주기 100일 안", msgs[1])
+        self.assertIn("미 국채 발행계획 일정이 2027-02-03에서 끝난다(66일 남음) — 주기 100일 안", msgs[3])
+
+    def test_unknown_term_and_empty_calendar(self):
+        today = self.day("2026-11-29")
+        (msg,) = self.E.calendar_warnings(self.cal(("2027-01-05", "새 낱말")), today)    # 표에 없는 낱말은 CAL_DEFAULT
+        self.assertIn("(37일 남음) — 주기 45일 안", msg)
+        self.assertEqual(self.E.calendar_warnings(self.cal(("2027-01-13", "새 낱말")), today), [])
+        (msg,) = self.E.calendar_warnings(self.cal(), today)
+        self.assertTrue(msg.startswith("::warning::일정표(data/calendar.json)가 비어 있다"))
+
+    def test_the_real_calendar_warns_for_each_term_before_its_own_end(self):
+        """실제 일정표 — 낱말마다 그 마지막 일정 전날에는 반드시 그 낱말이 경고에 나온다(다른 낱말이 더 늦게 끝나도)."""
+        cal = S.read_json(os.path.join(S.DATA, "calendar.json"))
+        last = {}
+        for e in cal["events"]:
+            last[e["term"]] = max(last.get(e["term"], ""), e["date"])
+        for term, end in last.items():
+            with self.subTest(term=term):
+                msgs = self.E.calendar_warnings(cal, self.day(end, -1))
+                self.assertTrue(any(f"의 {term} 일정이 {end}에서 끝난다(1일 남음)" in m for m in msgs), msgs)
+                cycle = self.E.CAL_CYCLE[term]
+                self.assertFalse(any(f"의 {term} 일정이 " in m for m in self.E.calendar_warnings(cal, self.day(end, -cycle))))
+
+
 if __name__ == "__main__":
     unittest.main()

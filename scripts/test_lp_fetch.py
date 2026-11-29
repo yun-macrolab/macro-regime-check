@@ -1108,7 +1108,8 @@ class StaticTest(unittest.TestCase):
         self.assertLess(wf.index("id: lp\n"), wf.index("공개 전 검사(새 산출물 포함)"))
         self.assertLess(wf.index("id: lp\n"), wf.index("git add data"))
         self.assertNotIn("lp", re.findall(r"[a-z_]+", wf[wf.index("\n  alert:"):]))    # 실패해도 알림을 띄우지 않는다
-        self.assertIn("node --test scripts/test_lp_render.cjs", wf[wf.index("\n  check:"):wf.index("\n  update:")])
+        import test_page_parse
+        self.assertEqual(test_page_parse.missing_in_node_job(wf, ["test_lp_render.cjs"]), [])   # 배포 앞의 검사 — tests 잡의 node 단계(2026-11-29 check 잡에서 옮겼다)
         self.assertEqual(os.path.relpath(lp.DEFAULT_REUSE, self.REPO), os.path.join(".work", "fred"))   # 규칙 점검의 원자료 자리
 
     def test_readme_counts_and_section(self):

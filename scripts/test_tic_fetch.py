@@ -1098,7 +1098,8 @@ class StaticTest(unittest.TestCase):
         self.assertNotIn("tic", alert)                                                    # 실패해도 알림을 띄우지 않는다
         outputs = wf[wf.index("    outputs:", wf.index("\n  update:")):wf.index("    steps:", wf.index("\n  update:"))]
         self.assertNotIn("tic", outputs)
-        self.assertIn("node --test scripts/test_supply_card_render.cjs", wf[wf.index("\n  check:"):wf.index("\n  update:")])
+        import test_page_parse
+        self.assertEqual(test_page_parse.missing_in_node_job(wf, ["test_supply_card_render.cjs"]), [])   # 배포 앞의 검사 — tests 잡의 node 단계(2026-11-29 check 잡에서 옮겼다)
         # 단계 전체 상한(BUDGET)이 단계 제한(2분) 안에 든다
         self.assertLess(tf.BUDGET + 30, 120)
 

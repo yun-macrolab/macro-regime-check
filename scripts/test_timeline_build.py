@@ -1437,7 +1437,8 @@ class DocsTest(unittest.TestCase):
         self.assertLess(start, wf.index("id: korea_start"))
         self.assertLess(start, wf.index("공개 전 검사(새 산출물 포함)"))
         self.assertNotIn("timeline", wf[wf.index("\n  alert:"):])                       # 실패해도 알림을 띄우지 않는다
-        self.assertIn("node --test scripts/test_timeline_render.cjs", wf[wf.index("\n  check:"):wf.index("\n  update:")])
+        import test_page_parse
+        self.assertEqual(test_page_parse.missing_in_node_job(wf, ["test_timeline_render.cjs"]), [])   # 배포 앞의 검사 — tests 잡의 node 단계(2026-11-29 check 잡에서 옮겼다)
         self.assertEqual(wf.count("timeline_build.py"), 1)
 
     def test_readme_counts_and_commands(self):

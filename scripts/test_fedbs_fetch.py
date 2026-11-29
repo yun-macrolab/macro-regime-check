@@ -2295,7 +2295,8 @@ class StaticTest(unittest.TestCase):
         self.assertLess(wf.index("id: fedbs"), wf.index("공개 전 검사(새 산출물 포함)"))
         self.assertLess(wf.index("id: fedbs"), wf.index("git add data"))
         self.assertNotIn("fedbs", wf[wf.index("\n  alert:"):])                           # 실패해도 알림을 띄우지 않는다
-        self.assertIn("node --test scripts/test_fedbs_render.cjs", wf[wf.index("\n  check:"):wf.index("\n  update:")])
+        import test_page_parse
+        self.assertEqual(test_page_parse.missing_in_node_job(wf, ["test_fedbs_render.cjs"]), [])   # 배포 앞의 검사 — tests 잡의 node 단계(2026-11-29 check 잡에서 옮겼다)
         # 갱신 잡의 제한이 이 단계의 2분까지 덮는다 — 모든 단계 제한의 합 + 여유(규칙은 test_oil_fetch의 job_timeout_budget 하나)
         import test_oil_fetch as TO
         upd = TO.workflow_jobs(wf)["update"]

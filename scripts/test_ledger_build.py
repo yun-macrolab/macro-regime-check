@@ -1011,7 +1011,8 @@ class StaticTest(unittest.TestCase):
         self.assertLess(wf.index("id: ledger"), wf.index("공개 전 검사(새 산출물 포함)"))
         self.assertLess(wf.index("id: ledger"), wf.index("git add data"))
         self.assertNotIn("ledger", wf[wf.index("\n  alert:"):])                          # 실패해도 알림을 띄우지 않는다
-        self.assertIn("node --test scripts/test_ledger_render.cjs", wf[wf.index("\n  check:"):wf.index("\n  update:")])
+        import test_page_parse
+        self.assertEqual(test_page_parse.missing_in_node_job(wf, ["test_ledger_render.cjs"]), [])   # 배포 앞의 검사 — tests 잡의 node 단계(2026-11-29 check 잡에서 옮겼다)
 
     def test_readme_counts_and_commands(self):
         readme = read_text(os.path.join(REPO, "README.md"))

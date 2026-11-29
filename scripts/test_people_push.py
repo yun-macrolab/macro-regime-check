@@ -1090,7 +1090,8 @@ class DeployGateTest(unittest.TestCase):
         self.assertEqual([("configure" if "configure-pages@" in s else "deploy" if "deploy-pages@" in s else "wait")
                           for s in dsteps], ["configure", "deploy", "wait", "deploy"])         # 실패하면 30초 쉬고 한 번만 다시
         self.assertIn("ref: ${{ needs.update.outputs.sha || github.sha }}", steps[0])  # 배포하는 것은 여전히 검사를 거친 그 커밋
-        self.assertIn("always() && needs.check.result == 'success' &&", job)
+        self.assertIn("always() && needs.check.result == 'success' && needs.tests.result == 'success' &&", job)
+        self.assertIn("    needs: [check, tests, update]", job.split("\n"))           # 나머지 테스트(tests 잡)를 통과한 site/만 배포한다
         self.assertIn("(github.event_name == 'push' || needs.update.outputs.publish == 'true')", job)
         script = gate_script()
         self.assertNotIn("${{", script)                                              # 셸에는 표현식을 넣지 않는다(GITHUB_SHA는 러너의 환경)
@@ -1148,7 +1149,8 @@ class TakedownTest(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
         os.makedirs(os.path.join(tmp, "scripts"))
-        for name in ("test_people_push.py", "test_people_site.py", "test_people_render.cjs"):
+        # test_page_parse · ci_gate_tests — 인물 화면 테스트가 node 그리기 테스트가 tests 잡에서 도는지 볼 때 읽는다(2026-11-29)
+        for name in ("test_people_push.py", "test_people_site.py", "test_people_render.cjs", "test_page_parse.py", "ci_gate_tests.py"):
             shutil.copy(os.path.join(HERE, name), os.path.join(tmp, "scripts", name))
         shutil.copytree(os.path.join(REPO, "site"), os.path.join(tmp, "site"))
         shutil.copy(os.path.join(REPO, "README.md"), os.path.join(tmp, "README.md"))

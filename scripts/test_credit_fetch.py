@@ -1655,7 +1655,8 @@ class StaticTest(unittest.TestCase):
         alert = wf[wf.index("\n  alert:"):]
         self.assertNotIn("credit", alert)
         self.assertNotIn("sec_fetch", alert)
-        self.assertIn("node --test scripts/test_credit_render.cjs", wf[wf.index("\n  check:"):wf.index("\n  update:")])
+        import test_page_parse
+        self.assertEqual(test_page_parse.missing_in_node_job(wf, ["test_credit_render.cjs"]), [])   # 배포 앞의 검사 — tests 잡의 node 단계(2026-11-29 check 잡에서 옮겼다)
 
     def test_page_wires_the_card(self):
         page = self.read("site", "index.html")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""push 전 관문 — 바꾼 곳의 CI 관문(daily.yml·evening.yml의 check 잡)을 한 명령으로 이 PC에서 돌린다.
+"""push 전 관문 — 바꾼 곳의 CI 관문(daily.yml의 check·tests 잡, evening.yml의 check 잡)을 한 명령으로 이 PC에서 돌린다.
 
 무엇을 (순서대로):
   1. 공개 전 검사(scripts/check_blind.py) — 늘 먼저. 통과하지 못하면 뒤 단계를 돌리지 않는다.
@@ -17,6 +17,9 @@
        아침  python -m unittest discover -s scripts  →  node --test scripts/<이름> (목록은 test_page_parse.node_test_names())
        저녁  python -m unittest discover -s scripts/evening
      node가 PATH에 없으면 관문을 돌리기 전에 종료코드 2(CI에서는 node가 늘 있어, 없이 돌면 node 쪽 검사가 skip으로 지나간다).
+     아침 CI는 같은 테스트를 두 잡으로 나눠 돈다(2026-11-29): check = 핵심(update를 막는다) · tests = 나머지 + node(배포만 막는다) —
+     목록은 scripts/ci_gate_tests.py. 여기서는 사람이 push 전에 다 보도록 discover 전체를 그대로 돌리고, 결과 표의 아침 Python 줄에
+     'CI: check=핵심 N · tests=나머지 M'(파일 수)을 적어 어느 쪽이 깨졌을 때 무엇이 멈추는지 보이게 한다.
   4. 실자료 테스트(봇 커밋 뒤 '경고만' 단계와 같은 것 — 저장소의 data/를 읽는다)를 고른 관문마다 끝에 따로. 실패해도 경고로만
      적고 종료코드에 넣지 않는다. --no-realdata면 건너뛴다.
   5. 끝에 단계별 결과·시간 표.
@@ -55,8 +58,10 @@ MORNING, EVENING = "아침", "저녁"
 #   .github/ (evening.yml·daily.yml·ISSUE_TEMPLATE/takedown.md) · README.md(test_digest_near 등)
 #   scripts/test_site_origin.py · scripts/test_study_site.py · scripts/study_*(공부 화면 자료·가짜) · scripts/check_blind.py(워크플로 대조)
 #   scripts/test_digest_*(test_evening_workflow가 아침 폴더에 저녁 테스트가 없는지 본다)
+#   scripts/ci_gate_tests.py(test_evening_workflow가 아침 CI 목록에 저녁 테스트 이름이 없는지 본다 — 2026-11-29)
 EVENING_READS = ("site/", "data/", ".github/", "README.md", "scripts/test_site_origin.py", "scripts/test_study_site.py",
-                 "scripts/study_", "scripts/test_study_", "scripts/check_blind.py", "scripts/test_digest_")
+                 "scripts/study_", "scripts/test_study_", "scripts/check_blind.py", "scripts/test_digest_",
+                 "scripts/ci_gate_tests.py")
 # 아침 관문만으로 판단이 서는 바깥 경로 — 이 밖(그리고 EVENING_READS 밖)은 판단이 서지 않는 것으로 보고 둘 다 돌린다
 MORNING_ONLY = ("scripts/", "notes/", ".githooks/", "requirements.txt")
 BOTH = ("README.md",)
@@ -207,8 +212,9 @@ def pick_gates(paths, base_ok, all_):
 # ---------- 3·4. 돌릴 단계 ----------
 
 class Step:
-    def __init__(self, name, cmds, cwd, env, warn_only=False, kind="gate"):
+    def __init__(self, name, cmds, cwd, env, warn_only=False, kind="gate", note=""):
         self.name, self.cmds, self.cwd, self.env, self.warn_only, self.kind = name, cmds, cwd, env, warn_only, kind
+        self.note = note                            # 결과 표의 덧말(아침 Python — CI의 두 잡 나누기)
 
 
 def gate_env(environ):
@@ -226,12 +232,18 @@ def node_names():
     return test_page_parse.node_test_names()
 
 
+def ci_split_note():
+    """아침 Python 줄의 덧말 — CI는 같은 테스트를 check(핵심) · tests(나머지)로 나눠 돈다(ci_gate_tests.py, 파일 수)."""
+    import ci_gate_tests as CG
+    return f"CI: check=핵심 {len(CG.CORE)} · tests=나머지 {len(CG.REST)}(파일 수 — scripts/ci_gate_tests.py)"
+
+
 def plan(gates, realdata, environ, python, node, repo=REPO, names=None):
     """돌릴 단계 목록(공개 전 검사는 빼고). 아침이 먼저, 실자료는 맨 끝."""
     py = (python, "-X", "utf8")
     steps = []
     if MORNING in gates:
-        steps.append(Step("아침 Python 단위 테스트", [py + MORNING_UNIT], repo, gate_env(environ)))
+        steps.append(Step("아침 Python 단위 테스트", [py + MORNING_UNIT], repo, gate_env(environ), note=ci_split_note()))
         names = node_names() if names is None else names
         steps.append(Step(f"아침 node 테스트 {len(names)}개", [(node, "--test", "scripts/" + n) for n in names], repo, gate_env(environ)))
     if EVENING in gates:
@@ -342,7 +354,8 @@ def main(argv=None, runner=None, environ=None, which=shutil.which, out=print, cl
         out("  1. 공개 전 검사  python -X utf8 scripts/check_blind.py")
         for i, s in enumerate(steps, 2):
             shown = f"({len(s.cmds)}개 명령 — node --test scripts/<이름>)" if len(s.cmds) > 1 else " ".join(("python",) + tuple(s.cmds[0][1:]))
-            out(f"  {i}. {s.name}  {shown}" + (f"  [폴더 {os.path.relpath(s.cwd, runner.repo).replace(os.sep, '/')}]" if s.kind == "realdata" else ""))
+            out(f"  {i}. {s.name}  {shown}" + (f"  [폴더 {os.path.relpath(s.cwd, runner.repo).replace(os.sep, '/')}]" if s.kind == "realdata" else "")
+                + (f"  — {s.note}" if s.note else ""))
         if gates and not node:
             out("  node가 PATH에 없다 — 실제로 돌리면 검사 불가(2)로 멈춘다")
         return 0
@@ -373,11 +386,11 @@ def main(argv=None, runner=None, environ=None, which=shutil.which, out=print, cl
                 bad.append(os.path.basename(cmd[-1]) if len(s.cmds) > 1 else "")
         secs = clock() - t0
         if not bad:
-            results.append((s.name, PASS, secs, ""))
+            results.append((s.name, PASS, secs, s.note))
         elif s.warn_only:
             results.append((s.name, WARN, secs, "실패했지만 경고만 — 새 data/와 테스트의 기대가 어긋난다(종료코드에 넣지 않는다)"))
         else:
-            results.append((s.name, FAIL, secs, ", ".join(b for b in bad if b)))
+            results.append((s.name, FAIL, secs, ", ".join(b for b in bad if b) or s.note))
     return finish(combine(results))
 
 

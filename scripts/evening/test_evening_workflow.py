@@ -442,7 +442,14 @@ class TimeoutTest(WorkflowCase):
 class LayoutTest(WorkflowCase):
     def test_morning_discover_does_not_pick_up_evening_tests(self):
         self.assertFalse(os.path.exists(os.path.join(HERE, "__init__.py")))
-        self.assertIn("python -m unittest discover -s scripts\n", self.daily)
+        # 아침 CI는 scripts/의 test*.py를 목록(scripts/ci_gate_tests.py — check는 core, tests는 rest)으로 돌고, PC의 push 전 관문은
+        # discover -s scripts 전체를 돈다(2026-11-29) — 어느 쪽이든 scripts/ 꼭대기만 보고 이 폴더(꾸러미가 아니다)는 찾지 않는다
+        self.assertIn("run: python scripts/ci_gate_tests.py core --summary", self.daily)
+        self.assertIn("run: python scripts/ci_gate_tests.py rest --summary", self.daily)
+        with open(os.path.join(REPO, "scripts", "ci_gate_tests.py"), encoding="utf-8") as f:
+            gate = f.read()
+        self.assertNotRegex(gate, r'"test_digest_\w*\.py"')                     # 저녁 테스트 이름이 아침 목록에 없다
+        self.assertIn('n.startswith("test") and n.endswith(".py")', gate)       # 목록은 꼭대기 폴더의 파일과 대조된다
         found = unittest.TestLoader().discover(os.path.join(REPO, "scripts"), pattern="test_digest_*.py")
         self.assertEqual(found.countTestCases(), 0)
 

@@ -105,6 +105,7 @@ class GateRuleTest(unittest.TestCase):
             "README.md": both, ".gitignore": both, "LICENSE": both, "new_top_level.txt": both,   # 판단이 서지 않는 것
             "scripts/test_site_origin.py": both, "scripts/test_study_site.py": both, "scripts/study_fakes.cjs": both,
             "scripts/check_blind.py": both, "scripts/test_digest_new.py": both, "notes/log.jsonl": both,
+            "scripts/ci_gate_tests.py": both, "scripts/test_ci_gate_tests.py": m,   # 아침 CI 목록은 저녁 워크플로 테스트도 읽는다
             "scripts\\evening\\evening_dom.cjs": e,                            # 역슬래시도 같은 경로
         }
         for path, want in cases.items():
@@ -172,16 +173,35 @@ class CommandMirrorTest(unittest.TestCase):
         names = test_page_parse.node_test_names()
         self.assertEqual([c for c in node.cmds], [("NODE", "--test", "scripts/" + n) for n in names])
         self.assertGreaterEqual(len(names), 18)
-        self.assertEqual(test_page_parse.missing_in_check_job(read(".github", "workflows", "daily.yml"), names), [])
+        self.assertEqual(test_page_parse.missing_in_node_job(read(".github", "workflows", "daily.yml"), names), [])
 
     def test_unit_commands_are_the_check_jobs(self):
+        """아침: CI는 check(핵심) · tests(나머지 + node)로 나눠 돌고(2026-11-29), 이 명령은 discover 전체 — 두 목록의 합이 discover가
+        찾는 파일 전부인지는 test_ci_gate_tests가 본다. 저녁: check 잡의 discover 그대로."""
+        import ci_gate_tests as CG
         daily, evening = read(".github", "workflows", "daily.yml"), read(".github", "workflows", "evening.yml")
-        dcheck, echeck = daily[daily.index("\n  check:"):daily.index("\n  update:")], evening[evening.index("\n  check:"):evening.index("\n  collect:")]
-        self.assertRegex(dcheck, r"\n\s+python " + re.escape(" ".join(RC.MORNING_UNIT)) + r"\n")
+        djobs = CG.workflow_jobs(daily)
+        dcheck, dtests, echeck = djobs["check"], djobs["tests"], evening[evening.index("\n  check:"):evening.index("\n  collect:")]
+        self.assertEqual(RC.MORNING_UNIT, ("-m", "unittest", "discover", "-s", "scripts"))
+        self.assertRegex(dcheck, r'\n        run: python scripts/ci_gate_tests\.py core --summary "\$GITHUB_STEP_SUMMARY"\n')
+        for what in ("rest", "node"):
+            self.assertRegex(dtests, rf'\n        run: python scripts/ci_gate_tests\.py {what} --summary "\$GITHUB_STEP_SUMMARY"\n')
+            self.assertNotIn(f"ci_gate_tests.py {what}", dcheck)
+        self.assertNotIn("ci_gate_tests.py core", dtests)
+        self.assertNotIn("unittest discover", daily)                              # 아침 CI는 목록으로만 돈다
         self.assertRegex(echeck, r"python " + re.escape(" ".join(RC.EVENING_UNIT)) + r"\n")
-        for job in (dcheck, echeck):
+        for job in (dcheck, dtests, echeck):
             self.assertIn(f'{RC.SKIP}: "1"', job)
-            self.assertIn("run: python scripts/check_blind.py", job)
+        for job in (dcheck, echeck):
+            self.assertRegex(job, r"\n +(run: )?python scripts/check_blind\.py( \|\| rc=\$\?)?\n")
+        self.assertNotIn("check_blind", dtests)                                  # tests 잡에는 검사어를 넘기지 않는다
+        self.assertNotIn("secrets.", dtests)
+
+    def test_morning_row_notes_the_ci_split(self):
+        import ci_gate_tests as CG
+        (step,) = [s for s in self.steps({RC.MORNING}, realdata=False) if s.name == "아침 Python 단위 테스트"]
+        self.assertEqual(step.note, f"CI: check=핵심 {len(CG.CORE)} · tests=나머지 {len(CG.REST)}(파일 수 — scripts/ci_gate_tests.py)")
+        self.assertEqual([s.note for s in self.steps({RC.EVENING})], ["", ""])
 
     def test_realdata_commands_are_the_warning_steps(self):
         for gate, wf in ((RC.MORNING, "daily.yml"), (RC.EVENING, "evening.yml")):
@@ -351,6 +371,8 @@ class MainTest(unittest.TestCase):
                      "저녁 실자료 테스트(경고만)"):
             self.assertIn(name, tail)
         self.assertRegex(tail, r"\d+\.\d초")
+        row = next(l for l in tail.splitlines() if l.startswith("아침 Python 단위 테스트"))
+        self.assertRegex(row, r"통과 +\d+\.\d초  — CI: check=핵심 \d+ · tests=나머지 \d+\(파일 수")   # CI의 두 잡 나누기
 
 
 if __name__ == "__main__":

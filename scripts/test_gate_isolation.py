@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""관문 격리 — 봇·게시기가 다시 쓰는 data/ 파일을 읽는 테스트가 CI 관문(check 잡)에 남지 않았는지 본다.
+"""관문 격리 — 봇·게시기가 다시 쓰는 data/ 파일을 읽는 테스트가 CI 관문(아침 check · tests 잡, 저녁 check 잡)에 남지 않았는지 본다.
 
 무엇을:
   1. scripts/test_*.py · scripts/evening/test_*.py를 구문 트리(ast)로 읽어, 저장소의 data/ 아래 '생성' 파일
@@ -345,6 +345,17 @@ class RepoTest(unittest.TestCase):
             marked = {(name, cls) for (g, name), src in self.files.items() if g == gate
                       for cls in finder(src).skipped_classes()}
             self.assertEqual(marked, listed, gate)              # 관문에서 뺀 것은 모두 봇 커밋 뒤에 돈다(어디서도 안 도는 테스트가 없게)
+
+    def test_both_morning_gate_jobs_skip_the_real_data(self):
+        """아침 CI의 관문은 두 잡이다(2026-11-29 — check: 핵심, update를 막는다 · tests: 나머지, 배포를 막는다). 둘 다 잡 환경에
+        MRC_SKIP_REAL_DATA=1이어야 이 파일의 격리 규칙이 두 잡에 같이 선다. update 잡에는 없다(실자료 단계가 그 테스트를 돈다)."""
+        import ci_gate_tests as CG
+        jobs = CG.workflow_jobs(read(".github", "workflows", WORKFLOWS[RC.MORNING]))
+        for name in ("check", "tests"):
+            job = jobs[name]
+            env = job[job.index("\n    env:\n"):job.index("\n    steps:\n")]
+            self.assertRegex(env, rf'\n      {SKIP_VAR}: "1" ', name)
+        self.assertNotIn(SKIP_VAR, jobs["update"])
 
 
 class TrapTest(unittest.TestCase):
