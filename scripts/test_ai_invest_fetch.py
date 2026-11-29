@@ -1047,7 +1047,7 @@ class StaticTest(unittest.TestCase):
         self.assertIn("timeout-minutes: 2", step[:200])
         import test_oil_fetch as TO
         job = TO.workflow_jobs(wf)["update"]
-        self.assertIn("timeout-minutes: 62", job[:300])                          # 모든 단계 제한의 합(59분) + 여유 3분 — 단계를 더하면 함께 늘린다(규칙: test_oil_fetch.job_timeout_budget)
+        self.assertIn("timeout-minutes: 63", job[:300])                          # 모든 단계 제한의 합(60분) + 여유 3분 — 단계를 더하면 함께 늘린다(규칙: test_oil_fetch.job_timeout_budget)
         limit, total, missing = TO.job_timeout_budget(job)
         self.assertEqual(missing, [])
         self.assertGreaterEqual(limit - total, TO.JOB_SLACK[0])                  # 이 단계의 2분까지 덮고 여유 3분 이상

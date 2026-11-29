@@ -5,7 +5,7 @@
   CORE  update 잡을 막는 핵심 Python 테스트(check 잡, 공개 전 검사 다음). 규칙: 그 테스트가 import하는 제품 모듈(scripts/의
         test_ 아닌 .py) 가운데 update 잡이 실제로 돌리는 모듈이 있는 것 — update 잡 명령(daily.yml의 'python scripts/<이름>.py')과
         그 명령들이 import하는 scripts/ 모듈 전부(닫힘, update_modules). 그 밖에 일부러 핵심에 두는 것은 CORE_WHY에 까닭과 함께.
-  REST  나머지 Python 테스트(tests 잡) — 화면 · README · 연준 인물 · 공부 · 용어 · 노트 화면 · PC 층 게시기. update는 기다리지
+  REST  나머지 Python 테스트(tests 잡) — 화면 · README · 연준 인물 · 공부 · 용어 · 노트 화면 · PC 층 게시기 · 운영 문서(RUNBOOK). update는 기다리지
         않고, 배포(pages_build)만 이 잡의 성공을 요구한다(검사 안 된 site/는 내보내지 않는다).
   node  scripts/test_*.cjs(test_study_*는 빼고 — test_study_site.py가 부른다). 목록은 test_page_parse.node_test_names()를 그대로 쓴다
         (손 목록 금지). 모두 화면 그리기 테스트라 tests 잡에서 돈다.
@@ -44,15 +44,16 @@ CORE = (
     "test_agents_md.py", "test_ai_invest_fetch.py", "test_cds_fetch.py", "test_check_blind.py", "test_ci_gate_tests.py",
     "test_claude_guard.py", "test_credit_fetch.py", "test_fedbs_fetch.py", "test_gate_isolation.py", "test_korea_issuance.py",
     "test_korea_market.py", "test_korea_msb.py", "test_korea_reliability.py", "test_ktb_fetch.py", "test_ledger_build.py",
-    "test_liquidity_fetch.py", "test_lp_fetch.py", "test_macro_fetch.py", "test_notes_build.py", "test_oil_fetch.py",
-    "test_ois_fetch.py", "test_prepush_guard.py", "test_ref_health.py", "test_regime.py", "test_render_charts.py",
-    "test_render_public.py", "test_run_checks.py", "test_sec_fetch.py", "test_shared_files.py", "test_supply_fetch.py",
-    "test_tic_fetch.py", "test_timeline_build.py", "test_tp_fetch.py", "test_write_status.py",
+    "test_liquidity_fetch.py", "test_lp_fetch.py", "test_macro_fetch.py", "test_maintenance_check.py", "test_notes_build.py",
+    "test_oil_fetch.py", "test_ois_fetch.py", "test_prepush_guard.py", "test_ref_health.py", "test_regime.py",
+    "test_render_charts.py", "test_render_public.py", "test_run_checks.py", "test_sec_fetch.py", "test_shared_files.py",
+    "test_supply_fetch.py", "test_tic_fetch.py", "test_timeline_build.py", "test_tp_fetch.py", "test_write_status.py",
 )
 # 나머지 — update 잡의 모듈을 import하지 않는 테스트
 REST = (
     "test_fi_weekly.py", "test_glossary_site.py", "test_notes_charts.py", "test_notes_site.py", "test_page_parse.py",
-    "test_people_push.py", "test_people_site.py", "test_site_origin.py", "test_site_static.py", "test_study_site.py",
+    "test_people_push.py", "test_people_site.py", "test_runbook.py", "test_site_origin.py", "test_site_static.py",
+    "test_study_site.py",
 )
 # update 잡의 모듈을 import하지 않지만 핵심에 두는 것 — 까닭. 쓰이지 않는 줄(이미 규칙으로 핵심인 테스트)은 테스트가 막는다
 CORE_WHY = {

@@ -1,0 +1,149 @@
+{
+ "schema": "maintenance/1",
+ "updated": "2026-11-29",
+ "tasks": [
+  {
+   "id": "fomc-people-data",
+   "name": "FOMC 결과와 다음 해 회의 칸을 연준 인물 자료에",
+   "files": ["site/people-data.js"],
+   "every": "per_meeting",
+   "due": "2026-12-16",
+   "detector": "people_meetings",
+   "if_missed": "people.html의 지난 회의가 '예정'으로 남는다. 다음 해 칸(meetings_<해> · events_<해> · dissents_<해> · stance_start_<해>)이 없으면 1월 1일부터 지난해 장부를 보이고 다음 회의를 찾지 못한다",
+   "how": "회의 결과(decision · vote · dissents · note)를 meetings_<올해>에 적고, 12월 회의 뒤에는 meetings_<다음 해> · events_<다음 해>와 사람마다 dissents_<다음 해> · stance_start_<다음 해>를 더한다(people.js는 해를 읽어 칸을 고른다 — 코드는 고치지 않는다). python -X utf8 scripts/test_people_site.py",
+   "note": "2026-12-09 회의 결과 + 2027 칸. scripts/fedbs_fetch.py의 FOMC 표와 테스트가 견준다"
+  },
+  {
+   "id": "claude-login-end",
+   "name": "claude 로그인 종료 확인",
+   "files": ["%USERPROFILE%\\.claude (PC — 저장소 밖)"],
+   "every": "once",
+   "due": "2026-12-23",
+   "if_missed": "로그인이 끝나면 저녁 AI 요약과 평가사 요약이 멈춘다(evening-summary.log의 why=auth · fi-weekly.log의 ask= · why=). 규칙판은 그대로 나가고, 아침 점검이 picks(평일 2판 넘게 뒤) · fiweekly(21일)로 나중에 메일을 한 번 보낸다",
+   "how": "PC에서 claude auth status로 로그인과 요금제를 본다. 끝날 예정이면 다시 로그인하거나, 두 호출만 API 키로 돌린다(README '저녁판 · 평가사 호출만 API 키로 돌리기' — 사용자 환경 변수 MRC_CLAUDE_API_KEY, 로그의 key=api 확인)"
+  },
+  {
+   "id": "calendar-kr-gdp",
+   "name": "한국 GDP 2027 공표 일정을 일정표에",
+   "files": ["data/calendar.json", "scripts/evening/test_calendar.py"],
+   "every": "yearly",
+   "due": "2026-12-09",
+   "detector": "calendar:한국 GDP",
+   "if_missed": "그 뒤 저녁판의 '발표일 일치'와 '다가오는 일정'에서 한국 GDP 줄이 비고 A급 낱말이 B급으로 센다(저녁 실행의 경고 한 줄만 — 메일 없음)",
+   "how": "한국은행 공식 공표 일정에서 직접 읽은 날짜만 data/calendar.json에 더하고, 같은 커밋에서 scripts/evening/test_calendar.py의 LEDGER · CHECKED를 고친다(운영자 손 관리 파일). python -X utf8 -m unittest discover -s scripts/evening"
+  },
+  {
+   "id": "calendar-kr-cpi",
+   "name": "한국 CPI 2027 공표 일정을 일정표에",
+   "files": ["data/calendar.json", "scripts/evening/test_calendar.py"],
+   "every": "yearly",
+   "due": "2026-12-31",
+   "detector": "calendar:한국 CPI",
+   "if_missed": "2027-01부터 저녁판의 한국 CPI 달력 줄이 비고 A급 낱말이 B급으로 센다(저녁 경고 한 줄만)",
+   "how": "국가데이터처 공식 공표 일정에서 직접 읽은 날짜만 더한다. 출처 장부(test_calendar.py의 LEDGER · CHECKED)와 같은 커밋"
+  },
+  {
+   "id": "calendar-ust-refunding",
+   "name": "미 국채 분기 리펀딩(발행계획) 다음 날짜를 일정표에",
+   "files": ["data/calendar.json", "scripts/evening/test_calendar.py"],
+   "every": "quarterly",
+   "due": "2027-02-03",
+   "detector": "calendar:미 국채 발행계획",
+   "if_missed": "2027-02-03 뒤로 미 국채 발행계획 줄이 빈다(저녁 경고 한 줄만)",
+   "how": "재무부 공식 쪽(리펀딩 성명 · 일정)에서 직접 읽은 날짜만 더한다 — 검색 결과로만 확인한 날짜는 넣지 않는다(README 저녁판 '한계'). 출처 장부와 같은 커밋"
+  },
+  {
+   "id": "voters-2027-baseline",
+   "name": "2027 투표권자 4명(바킨 · 베너블 · 굴스비 · 데일리) 기준선 확인",
+   "files": ["site/people-data.js"],
+   "every": "yearly",
+   "due": "2027-01-15",
+   "detector": "people_voters",
+   "if_missed": "그해 투표권자가 '초안'(review draft) 표시로 남는다 — 자동 분류 발언의 기준선이 확인되지 않은 채 쓰인다",
+   "how": "사람마다 기준선 · 사실을 1차 출처와 대조한 뒤 review를 draft에서 approved로 바꾼다. python -X utf8 scripts/test_people_site.py"
+  },
+  {
+   "id": "ktb-annual-limit",
+   "name": "국고채 연간 발행 한도(ANNUAL_LIMITS)에 새 해 키",
+   "files": ["scripts/korea_issuance.py", "scripts/test_korea_issuance.py"],
+   "every": "yearly",
+   "due": "2027-01-15",
+   "detector": "annual_limits",
+   "if_missed": "한국 시장 화면의 국고채 발행 진도에서 한도 대비 비율이 비어 나온다(추정하지 않는다 — 실패 표시는 없다)",
+   "how": "재정경제부의 다음 해 국고채 발행계획 보도자료에서 한도(억 원) · 공개일 · 출처 주소를 옮겨 ANNUAL_LIMITS에 그해 키를 더한다(2026년 한도는 2025-12-26 보도자료). python -X utf8 scripts/test_korea_issuance.py"
+  },
+  {
+   "id": "offsite-copy",
+   "name": "PC 밖 사본(재해 복구 목록)",
+   "files": ["docs/RUNBOOK.md"],
+   "every": "monthly",
+   "due": "2026-12-15",
+   "if_missed": "PC를 잃으면 GitHub에 없는 것(주간 판정 원본 폴더 · .macro-notes · 예약 작업 · .blind_patterns · 비공개 저장소)을 되살릴 수 없다",
+   "how": "docs/RUNBOOK.md '5. 재해 복구 목록'의 PC에만 있는 것을 PC 밖에 한 벌 — 세 저장소는 git bundle create <파일> --all, 예약 작업은 Export-ScheduledTask, .blind_patterns는 암호화해서. 끝내면 due를 다음 달로"
+  },
+  {
+   "id": "sec-xbrl-tags",
+   "name": "SEC XBRL 태그 지도 확인(10-Q · 10-K 시즌)",
+   "files": ["scripts/sec_fetch.py"],
+   "every": "quarterly",
+   "due": "2027-02-15",
+   "if_missed": "회사가 공시 태그를 바꾸면 조달 칸이 조용히 비거나 오래된 값으로 남는다(아침 점검이 문턱에서 한 번 알린다)",
+   "how": "새 10-Q · 10-K가 나온 뒤 신용 긴축 화면의 기업별 조달 · 조달 흐름 · 재무상태 잔액 칸이 새 분기로 넘어갔는지 보고, 안 넘어갔으면 그 회사의 companyfacts에서 태그를 대조한다. scripts/sec_fetch.py는 비공개 저장소와 짝인 모듈이라 고칠 일이 생기면 운영자가 비공개 쪽과 함께 고친다"
+  },
+  {
+   "id": "action-sha",
+   "name": "고정한 액션 SHA가 최신인지",
+   "files": [".github/workflows/daily.yml", ".github/workflows/evening.yml"],
+   "every": "quarterly",
+   "due": "2027-02-26",
+   "if_missed": "보안 수정이 든 새 판을 놓친다(고정한 SHA는 태그가 옮겨져도 바뀌지 않는다 — 일부러 그렇게 둔 것)",
+   "how": "액션마다 gh api repos/<소유자>/<액션>/releases/latest의 태그를 주석의 버전과 대조한다. 올릴 때는 SHA와 주석의 버전을 함께 바꾸고 python -X utf8 scripts/run_checks.py"
+  },
+  {
+   "id": "dependabot-alerts",
+   "name": "Dependabot 알림 확인",
+   "files": ["requirements.txt"],
+   "every": "quarterly",
+   "due": "2027-02-26",
+   "if_missed": "의존성(pypdf 등)의 알려진 취약점을 늦게 안다",
+   "how": "GitHub 저장소의 Security → Dependabot alerts를 본다(알림은 켜져 있고 자동 보안 수정 PR은 꺼져 있다 — 이 저장소는 PR을 쓰지 않는다). 고칠 판은 requirements.txt에서 올리고 run_checks"
+  },
+  {
+   "id": "fedbs-fomc-table",
+   "name": "연준 재무상태표의 FOMC 표 갱신",
+   "files": ["scripts/fedbs_fetch.py"],
+   "every": "yearly",
+   "due": "2027-01-31",
+   "if_missed": "'FOMC 뒤 첫 H.4.1' · '다음 FOMC' 칸이 표 끝 뒤로 비거나 잠정 일정이 확정으로 바뀌지 않는다",
+   "how": "짝 모듈 — 이 저장소에서 혼자 고치지 않는다. 운영자가 비공개 fed_people.json의 fomc와 같이 고친다(fedbs_fetch.py 머리말 'FOMC 회의 표')"
+  },
+  {
+   "id": "photo-permission-review",
+   "name": "연준 인물 사진 이용 허락 재검토",
+   "files": ["site/photos/", "README.md"],
+   "every": "yearly",
+   "due": "2027-11-16",
+   "if_missed": "출처 쪽 약관 · 출처 줄 문구가 바뀐 것을 늦게 안다",
+   "how": "README '참고: 연준 인물'의 사진 표를 출처 쪽 약관과 다시 대조해 출처 줄 · 근거 칸만 고친다. 사진은 유지하기로 했다(2026-11 운영자 결정) — 이 작업은 내리기 검토가 아니다",
+   "note": "사진 19장 유지 — 삭제를 제안하지 않는다"
+  },
+  {
+   "id": "sources-title-sha",
+   "name": "저녁판 채널 제목 해시(title_sha) 갱신",
+   "files": ["data/sources.json"],
+   "every": "reactive",
+   "due": null,
+   "if_missed": "제목이 바뀐 채널은 읽지 않는다 — 5판째 메일 한 번, 그 뒤로는 경고만",
+   "how": "저녁 알림이 '채널 제목 해시가 목록과 다르다'를 내면, 제목만 바뀐 것인지 확인하고 collect 로그의 title_sha= 값을 data/sources.json에 옮긴다. 다른 채널로 넘어갔으면 목록에서 뺀다"
+  },
+  {
+   "id": "prepush-guard-120s",
+   "name": "push 가드 머리말의 '120초' 문구 고치기",
+   "files": ["scripts/prepush_guard.py"],
+   "every": "reactive",
+   "due": null,
+   "if_missed": "머리말이 게시기의 push 제한을 120초로 적어 둔 채 남는다(실제는 PUSH_S 660초, 다른 git 명령이 120초)",
+   "how": "보호 파일 — AI 도구는 고칠 수 없다. 운영자가 직접 고치고 python -X utf8 scripts/test_prepush_guard.py"
+  }
+ ]
+}

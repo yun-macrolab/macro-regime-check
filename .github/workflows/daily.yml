@@ -99,6 +99,10 @@
 #           같은 점검이 PC 쪽 세 층의 나이도 본다(2026-11-29 — 멈춰도 공개·CI 어디서도 알 수 없었다): 연준 인물 발언(people_remarks.json의
 #           asof — 내용이 같아도 5~7일마다 갱신, 10일) · 평가사 주간 보고서(fi_weekly.json의 asof, 21일) · 저녁 AI 요약(digest_picks.json의
 #           date가 digest.json의 date보다 평일 2판 넘게 뒤). 같은 규칙(문턱 첫 예약 · 월요일 요약)으로 ref_alert · ref_summary에 '층:코드:일수d'.
+#           잡무 달력 점검(maintenance_check.py, 2026-11-29 감사 manual-1)은 그 바로 뒤에 돈다. 요청·쓰기 없이 docs/maintenance.json(사람이
+#           손으로 할 반복 작업 — 새 해 FOMC 칸 · 일정표의 다음 해 일정 · 국고채 연간 한도 · 로그인 · PC 밖 사본 …)과 탐지기가 읽는 손 관리
+#           파일(site/people-data.js · data/calendar.json · korea_issuance.ANNUAL_LIMITS)만 읽어, 기한이 지났거나 14일 안인 작업을 실행
+#           요약 표로 쓰고, 기한 + 14일을 처음 넘은 예약 실행 한 번 · 월요일 예약에만 maint_alert=1(ref_health.judge를 그대로 — 같은 슬롯 규칙).
 #           '상태 기록'은 이 단계보다 앞의 continue-on-error 단계 결과(MRC_STEP_OUTCOMES — charts · ledger · 참고 카드들 · timeline · korea)와
 #           실행 시작(check의 started) · 예약 슬롯 · 지연(분, 예약 실행만)을 status.json의 refs · run에 더하고 실행 요약에 표로 쓴다
 #           (2026-11-29 — status.json은 실행마다 커밋되므로 git log가 단계 결과 · 예약 지연의 영구 장부가 된다. 화면은 이 칸을 읽지 않는다).
@@ -113,7 +117,8 @@
 #   alert   수집·생성·그래프·국고채 참고 자료·한국 시장 자료가 실패한 날, 봇 커밋 뒤 실자료 테스트가 실패한 날, 나머지 테스트(tests)가
 #           실패한 날(배포를 건너뛰었다 — 예약 · 수동 실행이면 data/는 커밋됨), 그리고 Pages 올리기·배포가 실패한 날(push 실행 포함 —
 #           사이트는 직전 판으로 남는다)은 마지막에 실행을 실패로 끝내 GitHub 알림 메일을 받는다.
-#           참고 카드 수신 상태(ref_alert)는 예약 실행에서만 메일로 올린다 — 수동 실행은 점검 단계의 ::warning::만 남는다.
+#           참고 카드 수신 상태(ref_alert)와 잡무 달력(maint_alert)은 예약 실행에서만 메일로 올린다 — 수동 실행은 점검 단계의 ::warning::만
+#           남는다. 문구마다 원인 · 손볼 파일 · 확인 방법은 docs/RUNBOOK.md의 표(scripts/test_runbook.py가 이 파일의 문구와 대조한다).
 #
 # 원자료 캐시(actions/cache)는 쓰지 않는다 — 재배포가 제한된 시리즈(S&P·ICE·Moody's) 원값이 러너 밖에 남지 않게.
 # 캐시가 없으면 FRED가 일부 시리즈만 실패한 날 그 값은 비고(2개까지 허용), 3개 이상이면 그날은 기록하지 않는다.
@@ -248,7 +253,7 @@ jobs:
     # main에서만(다른 브랜치 커밋이 main에 밀려 오르지 않게). skip: 머리말 check
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.check.outputs.skip != 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 62        # 모든 단계 제한의 합 + 여유 3분 이상 10분 이하(머리말 update — scripts/test_oil_fetch.py가 단계를 읽어 본다)
+    timeout-minutes: 63        # 모든 단계 제한의 합 + 여유 3분 이상 10분 이하(머리말 update — scripts/test_oil_fetch.py가 단계를 읽어 본다)
     permissions:
       contents: write   # 봇이 data/를 커밋한다
     outputs:
@@ -260,6 +265,8 @@ jobs:
       sha: ${{ steps.commit.outputs.sha }}
       ref_alert: ${{ steps.ref.outputs.ref_alert }}       # 참고 카드 수신 상태 — 1이면 올릴 칸이 있다(메일은 예약 실행에서만)
       ref_summary: ${{ steps.ref.outputs.ref_summary }}   # 카드.칸:사유:일수d · 층:코드:일수d 목록(키·코드·일수만)
+      maint_alert: ${{ steps.maint.outputs.maint_alert }}       # 잡무 달력 — 1이면 기한 + 14일을 넘긴 작업이 있다(메일은 예약 실행에서만)
+      maint_summary: ${{ steps.maint.outputs.maint_summary }}   # 작업id:지난 일수d 목록
       realdata: ${{ steps.realdata.outcome }}             # 봇 커밋 뒤 실자료 테스트 — failure면 alert가 메일
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -459,6 +466,13 @@ jobs:
         continue-on-error: true
         timeout-minutes: 1
         run: python scripts/ref_health.py --event "$GITHUB_EVENT_NAME"
+      # 잡무 달력 — docs/maintenance.json(사람이 할 반복 작업)과 탐지기가 읽는 손 관리 파일만 읽는다(요청·쓰기 없음). 기한 + 14일을 처음
+      # 넘은 예약 · 월요일 예약에만 maint_alert=1(머리말 update). 출력은 작업 id · 일수뿐, 표는 실행 요약에. 실패해도 갱신은 그대로
+      - name: 잡무 달력 점검
+        id: maint
+        continue-on-error: true
+        timeout-minutes: 1
+        run: python scripts/maintenance_check.py --event "$GITHUB_EVENT_NAME"
       - name: notes 받기
         timeout-minutes: 1
         run: git fetch --quiet origin '+refs/notes/*:refs/notes/*'
@@ -603,7 +617,8 @@ jobs:
         (needs.update.outputs.ok != 'true' || needs.update.outputs.charts == 'failure' ||
          needs.update.outputs.ktb == 'failure' || needs.update.outputs.korea == 'failure' ||
          needs.update.outputs.realdata == 'failure' ||
-         (github.event_name == 'schedule' && needs.update.outputs.ref_alert == '1'))))
+         (github.event_name == 'schedule' && needs.update.outputs.ref_alert == '1') ||
+         (github.event_name == 'schedule' && needs.update.outputs.maint_alert == '1'))))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -617,6 +632,8 @@ jobs:
           REALDATA: ${{ needs.update.outputs.realdata }}
           REF_ALERT: ${{ needs.update.outputs.ref_alert }}
           REF_SUMMARY: ${{ needs.update.outputs.ref_summary }}
+          MAINT_ALERT: ${{ needs.update.outputs.maint_alert }}
+          MAINT_SUMMARY: ${{ needs.update.outputs.maint_summary }}
           EVENT: ${{ github.event_name }}
           BUILD: ${{ needs.pages_build.result }}
           DEPLOY: ${{ needs.deploy.result }}
@@ -649,5 +666,9 @@ jobs:
           # 예약 실행에서만 — 수동 실행은 점검 단계의 경고 줄뿐(메일 없음). 문턱 첫 예약 · 설정 사유 첫 예약 · 월요일 요약에만 1이라 매일 같은 메일이 아니다
           if [ "$EVENT" = "schedule" ] && [ "$REF_ALERT" = "1" ]; then
             echo "::error::참고 카드가 오래 받지 못했거나 PC 층이 멈춤(카드.칸:사유:일수 · 층:코드:일수 — 일간·주간 7일 · 월간 40일 · 연준 인물 발언(remarks) 10일 · 평가사 주간(fiweekly) 21일 · 저녁 AI 요약(picks) 평일 2판 넘게 뒤의 문턱에 처음 닿은 예약 실행, 연락처 비밀값 같은 설정 사유의 첫 예약, 월요일 요약에만 메일): $REF_SUMMARY — 화면은 직전 값과 '받지 못함'을 보여 준다. 표는 update 잡의 실행 요약, 원인은 그 카드 단계의 로그(PC 층은 PC의 게시기 로그와 예약 작업). no_ua면 SEC_USER_AGENT 비밀값을 넣는다"
+          fi
+          # 잡무 달력 — 예약 실행에서만(수동 실행은 점검 단계의 경고 줄뿐). 기한 + 14일 첫 예약 · 월요일 요약에만 1
+          if [ "$EVENT" = "schedule" ] && [ "$MAINT_ALERT" = "1" ]; then
+            echo "::error::잡무 달력의 작업이 기한을 14일 넘김(작업:지난 일수 — 기한 + 14일을 처음 넘은 예약 실행과 월요일 예약에만 메일): $MAINT_SUMMARY — 표는 update 잡의 실행 요약, 하는 법은 docs/maintenance.json의 how. 끝낸 반복 작업은 due를 다음 기한으로 옮긴다. 로컬에서는 python -X utf8 scripts/maintenance_check.py"
           fi
           exit 1
