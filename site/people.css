@@ -163,6 +163,7 @@ html[data-motion="off"] .tape-run + .tape-run { display: none; }
 .lamps { display: inline-flex; gap: 2px; }
 .lamp { display: inline-block; padding: 0 3px; font: 600 10px/1.55 var(--f-mono); color: var(--dim); box-shadow: inset 0 0 0 1px #333; }
 .lamp.on { color: #000; background: var(--amber); box-shadow: none; }
+.lamp.na { box-shadow: none; outline: 1px dashed #555; outline-offset: -1px; }   /* 그 해 명단 미반영(자료에 voter_<연도> 칸 없음) — 꺼진 등(투표 없음)과 따로 */
 .rail-foot { padding: 6px 10px 8px; border-top: 1px solid var(--rule); font-size: 11.5px; line-height: 1.6; color: var(--dim); }
 .rail-foot .pips { font-size: 11px; }
 .rail-foot .lamp { font-size: 9.5px; }

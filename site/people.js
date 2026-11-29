@@ -75,24 +75,42 @@ function code(place) {
   const w = city.split(/\s+/).filter(Boolean);
   return (w.length > 1 ? w.map(x => x[0]).join("") + w[w.length - 1].slice(1, 3) : city).slice(0, 3).toUpperCase() || "???";
 }
-/* 2026년에 지금 자리에 앉은 사람의 시작일(지금 자리 note에 적힌 날짜) — 그 앞 회의는 '위원 아님' */
+/* 장부의 해(MY)에 지금 자리에 앉은 사람의 시작일(지금 자리 note에 적힌 날짜) — 그 앞 회의는 '위원 아님' */
 function memberSince(p) {
-  const j = (p.journey || []).find(x => x.now && x.from === "2026");
+  const j = (p.journey || []).find(x => x.now && x.from === String(MY));
   if (!j) return null;
   const m = /(\d{4})-(\d{2})(?:-(\d{2}))?/.exec(j.note || "");
   return m ? `${m[1]}-${m[2]}-${m[3] || "01"}` : null;
 }
-/* 명단 밖 위원: 반대표 기록에만 나오는 사람(마이런). 05-22 워시 취임 무렵 퇴임(events_2026) → 그 뒤 회의는 위원 아님 */
-const OFFROSTER = { miran: { name: "마이런", full: "스티븐 마이런(전 이사)", until: "2026-05-22" } };
-const meetings = DATA.meetings_2026 || [];
+/* 연도 — 해마다 코드를 고치지 않고 자료에 새 해의 칸만 더한다. 자료 칸 이름 규칙(people-data.js 머리 주석 · test_people_site.py):
+   사람마다 voter_<연도>(참/거짓) · dissents_<연도> · stance_start_<연도>, 자료 머리에 meetings_<연도> · events_<연도>.
+   Y = 올해(보는 기기의 한국 날짜 todayKST의 해 — 투표권 표시). 경계는 한국 1월 1일 0시: 지구 총재 투표권은 1월 첫 회의가 아니라
+   1월 1일부터 한 해로 본다(운영자 이해 — FOMC Rules of Organization의 임기 시작일과 아직 대조하지 않음). 첫 회의는 1월 말이라 미국 날짜(14시간 늦음)와 어긋나도 장부의 칸은 같다.
+   MY = 장부의 해 — 올해 회의 칸(meetings_Y)이 있으면 올해, 아직 없으면 회의 칸이 있는 가장 늦은 해(1월에 새 칸을 넣기 전에도
+   지난해 장부 · 반대표 · 연초 위치를 그해 이름으로 보인다). 회의 · 반대표 · 연초 위치 · 사건 · 장부의 투표권자는 MY, 지금의 투표권은 Y · Y+1 */
+const Y = +todayKST().slice(0, 4);
+const MY = (() => {
+  const ys = Object.keys(DATA).map(k => /^meetings_(\d{4})$/.exec(k)).filter(m => m && Array.isArray(DATA[m[0]]) && +m[1] <= Y).map(m => +m[1]);
+  return ys.length ? Math.max(...ys) : Y;
+})();
+const START = "stance_start_" + MY;
+const dissentsOf = p => p["dissents_" + MY] || [];
+/* 그 해의 투표권 — 칸(voter_<연도>)이 있으면 참/거짓, 없으면 null(그 해 명단을 자료에 아직 넣지 않음) */
+const voterIn = (p, y) => typeof p["voter_" + y] === "boolean" ? p["voter_" + y] : null;
+const listed = y => people.some(p => voterIn(p, y) !== null);
+const yy = y => String(y).slice(2);
+const voteSay = (p, y) => { const v = voterIn(p, y); return `${y} 투표 ${v == null ? "명단 미반영" : v ? "있음" : "없음"}`; };
+/* 명단 밖 위원: 반대표 기록에만 나오는 사람(마이런). 05-22 워시 취임 무렵 퇴임(그해 사건 기록) → 그 뒤 회의는 위원 아님. year = 그 장부의 해 */
+const OFFROSTER = { miran: { name: "마이런", full: "스티븐 마이런(전 이사)", year: 2026, until: "2026-05-22" } };
+const meetings = DATA["meetings_" + MY] || [];
 function cellOf(p, m) {
   const chair = m.chair === p.key;
   const since = memberSince(p);
   if (since && m.date < since) return { t: "before", chair };
-  if (m.vote == null) return { t: p.voter_2026 ? "plan" : "none", chair };
+  if (m.vote == null) return { t: voterIn(p, MY) ? "plan" : "none", chair };
   const d = (m.dissents || []).find(x => x.key === p.key);
   if (d) return { t: "dissent", side: d.side, chair };
-  if (!p.voter_2026) return { t: "none", chair };
+  if (!voterIn(p, MY)) return { t: "none", chair };
   return { t: "with", chair };
 }
 const nameOfKey = k => byKey[k] ? sur(byKey[k]) : (OFFROSTER[k] || {}).name || k;
@@ -101,9 +119,11 @@ function todayKST() {
   const now = new Date(), k = new Date(now.getTime() + (now.getTimezoneOffset() + 540) * 60000), pad = n => String(n).padStart(2, "0");
   return `${k.getFullYear()}-${pad(k.getMonth() + 1)}-${pad(k.getDate())}`;
 }
+/* 다음 회의는 장부의 해부터 내년까지의 회의 칸에서 찾는다(12월 회의 뒤에도 내년 칸이 있으면 1월 회의) */
+const upcoming = [...new Set([MY, Y, Y + 1])].flatMap(y => DATA["meetings_" + y] || []);
 function nextMeeting() {
   const today = todayKST();
-  const m = meetings.filter(x => (x.date || "") >= today).sort((a, b) => a.date < b.date ? -1 : 1)[0];
+  const m = upcoming.filter(x => (x.date || "") >= today).sort((a, b) => a.date < b.date ? -1 : 1)[0];
   if (!m) return null;
   const start = m.first_day || m.date;
   const days = Math.round((Date.parse(start + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 864e5);
@@ -478,7 +498,7 @@ function hlStop(n, on, quiet) {
 }
 
 /* ───────── 연대표 ───────── */
-const ASOF_Y = (() => { const m = /(\d{4})-(\d{2})/.exec(DATA.asof || ""); return m ? +m[1] + (+m[2] - .5) / 12 : 2026.8; })();
+const ASOF_Y = (() => { const m = /(\d{4})-(\d{2})/.exec(DATA.asof || ""); return m ? +m[1] + (+m[2] - .5) / 12 : Y + .5; })();
 function textPx(s) { let w = 0; for (const ch of String(s)) w += /[ᄀ-ᇿ㄰-㆏가-힣]/.test(ch) ? 12.4 : /[A-Z]/.test(ch) ? 8 : 6.6; return w; }
 function ribbon(items, availPx) {
   const wrap = el("div", { class: "ribbon-wrap" });
@@ -566,7 +586,7 @@ function kindSwatch(k) {
 function meterSvg(p, w, h) {
   const pad = 4, X = v => pad + (v + 2) / 4 * (w - 2 * pad), cy = h / 2;
   const s = sv("svg", { class: "meter", width: w, height: h, viewBox: `0 0 ${w} ${h}`, "aria-hidden": "true" });
-  const a = p.stance_start_2026, b = p.stance_now;
+  const a = p[START], b = p.stance_now;
   if (typeof b !== "number") { s.append(sv("text", { x: w / 2, y: cy + 3.5, "text-anchor": "middle" }, "판단 불가")); return s; }
   s.append(sv("line", { class: "trk", x1: pad, x2: w - pad, y1: cy, y2: cy }));
   for (let v = -2; v <= 2; v++) s.append(sv("line", { class: "tk" + (v === 0 ? " tk0" : ""), x1: X(v), x2: X(v), y1: cy - (v === 0 ? 5 : 3), y2: cy + (v === 0 ? 5 : 3) }));
@@ -579,15 +599,18 @@ function meterSvg(p, w, h) {
   return s;
 }
 function pipsNode(p) {
-  const ds = p.dissents_2026 || [];
+  const ds = dissentsOf(p);
   if (!ds.length) return el("span", { class: "pips", "aria-hidden": "true" }, el("span", { class: "none", text: "—" }));
-  return el("span", { class: "pips", "aria-hidden": "true", title: "2026 반대표: " + ds.map(d => `${md(d.date)} ${SIDE(d.side).word}`).join(" · ") },
+  return el("span", { class: "pips", "aria-hidden": "true", title: `${MY} 반대표: ` + ds.map(d => `${md(d.date)} ${SIDE(d.side).word}`).join(" · ") },
     ...ds.map(d => { const s = SIDE(d.side); return el("span", { class: s.cls, text: s.mark }); }));
 }
+/* 투표 등: 올해와 내년. 칸이 없는 해는 점선(na) · '명단 미반영' — 꺼진 등(투표 없음)과 따로 */
+function lampOf(p, y, long) {
+  const v = voterIn(p, y), say = v == null ? `${y} 명단 미반영` : v ? `${y} 투표` : `${y} 투표 없음`;
+  return el("span", { class: "lamp" + (v ? " on" : v == null ? " na" : ""), text: long ? say : yy(y), title: long ? null : say });
+}
 function lampsNode(p) {
-  return el("span", { class: "lamps", "aria-hidden": "true" },
-    el("span", { class: "lamp" + (p.voter_2026 ? " on" : ""), text: "26", title: p.voter_2026 ? "2026 투표" : "2026 투표 없음" }),
-    el("span", { class: "lamp" + (p.voter_2027 ? " on" : ""), text: "27", title: p.voter_2027 ? "2027 투표" : "2027 투표 없음" }));
+  return el("span", { class: "lamps", "aria-hidden": "true" }, lampOf(p, Y), lampOf(p, Y + 1));
 }
 
 /* ───────── 파일 ───────── */
@@ -646,7 +669,7 @@ function renderFile(p, ropt) {
     el("p", { class: "bgline" }, el("span", { class: "bgtype", title: "배경 분류", text: p.bg_type || "배경 미상" }), p.bg_line || ""),
     photoCredit(p),
     (p.phrases || [])[0] ? el("p", { class: "sig" }, el("q", { lang: "en", text: p.phrases[0].text }), el("span", { text: "  " + (p.phrases[0].date || "") })) : null);
-  const ds = p.dissents_2026 || [];
+  const ds = dissentsOf(p);
   const pos = v => ((v + 2) / 4 * 100).toFixed(1) + "%";
   const num = typeof p.stance_now === "number";
   const idcard = el("div", { class: "idcard" },
@@ -655,17 +678,16 @@ function renderFile(p, ropt) {
       el("span", { class: "badge-note", text: `운영자 분류 · ${voteWord(p)}` })),
     el("div", { class: "lean" }, el("span", { class: "lean-k", text: "위치 · 운영자 해석 (−2 비둘기 … +2 매파)" }),
       el("span", { class: "big", text: fmtS(p.stance_now) }),
-      el("span", { class: "from", text: num ? (typeof p.stance_start_2026 === "number" ? `연초 ${fmtS(p.stance_start_2026)}` : "") : "판단 불가 — 2026 금리 발언 없음" })),
+      el("span", { class: "from", text: num ? (typeof p[START] === "number" ? `연초 ${fmtS(p[START])}` : "") : `판단 불가 — ${MY} 금리 발언 없음` })),
     num ? el("div", {}, el("div", { class: "track", "aria-hidden": "true" },
       ...[-2, -1, 0, 1, 2].map(v => el("span", { style: `left:${pos(v)}` })),
-      typeof p.stance_start_2026 === "number" ? el("i", { class: "then", style: `left:${pos(p.stance_start_2026)}` }) : null,
+      typeof p[START] === "number" ? el("i", { class: "then", style: `left:${pos(p[START])}` }) : null,
       el("i", { class: "now", style: `left:${pos(p.stance_now)}` })),
       el("div", { class: "track-lab", "aria-hidden": "true" }, el("span", { text: "−2" }), el("span", { text: "빈 원 연초 · 찬 점 지금" }), el("span", { text: "+2" }))) : null,
-    el("div", { class: "vrow" }, el("span", { class: "lamp" + (p.voter_2026 ? " on" : ""), text: p.voter_2026 ? "2026 투표" : "2026 투표 없음" }),
-      el("span", { class: "lamp" + (p.voter_2027 ? " on" : ""), text: p.voter_2027 ? "2027 투표" : "2027 투표 없음" })),
+    el("div", { class: "vrow" }, lampOf(p, Y, true), lampOf(p, Y + 1, true)),
     el("p", { class: "diss" }, ds.length
       ? [`반대 ${ds.length}회 — `, ...ds.flatMap((d, i) => { const s = SIDE(d.side); return [i ? " · " : "", el("span", { class: s.cls, text: s.mark }), ` ${md(d.date)} ${d.side}`]; })]
-      : (p.voter_2026 ? "2026 반대 기록 없음" : "2026 투표권 없음 — 토론·점도표만")),
+      : (voterIn(p, MY) == null ? `${MY} 명단 미반영` : voterIn(p, MY) ? `${MY} 반대 기록 없음` : `${MY} 투표권 없음 — 토론·점도표만`)),
     p.voter_note ? el("p", { class: "vnote", text: p.voter_note }) : null);
   const head = el("header", { class: "file-head", id: "file-head" }, faceNode(p, seal), idblock, idcard,
     el("div", { class: "headline" }, el("span", { class: "k", text: "올해의 흐름 · 운영자 해석" }), headlineNode(p.shift_note || "기록 없음")));
@@ -752,7 +774,7 @@ function renderFile(p, ropt) {
     ph.length ? el("div", { class: "quotes" }, ...ph.map(q => el("blockquote", { class: "quote", lang: "en" }, el("p", { text: q.text }), el("footer", { text: q.date || "" }))))
       : el("p", { class: "dim", text: "기록된 문구 없음 — 이 사람에게는 침묵이 기준선이다." }),
     el("p", { class: "small-note", text: "2차 보도가 옮긴 문구는 원문과 다를 수 있다." }));
-  const strip = el("div", { class: "mstrip", role: "list", "aria-label": "2026 회의별 이 사람의 표" });
+  const strip = el("div", { class: "mstrip", role: "list", "aria-label": `${MY} 회의별 이 사람의 표` });
   meetings.forEach(m => {
     const c = cellOf(p, m);
     const label = c.t === "dissent" ? c.side : c.t === "with" ? "다수" : c.t === "before" ? "취임 전" : c.t === "plan" ? (waitsResult(m) ? "미반영" : "예정") : "–";
@@ -763,13 +785,13 @@ function renderFile(p, ropt) {
   });
   const rec = p.recent || [];
   const record = el("div", {},
-    el("h4", { class: "sub" }, "2026 회의", el("span", { text: p.voter_2026 ? "투표권자" : "투표권 없음 — 토론·점도표만" })),
+    el("h4", { class: "sub" }, `${MY} 회의`, el("span", { text: voterIn(p, MY) == null ? "명단 미반영" : voterIn(p, MY) ? "투표권자" : "투표권 없음 — 토론·점도표만" })),
     strip,
     el("p", { class: "mlegend", text: "다수 = 반대 기록 없음(다수 쪽으로 봄) · – = 투표권 없음 · 점선 = 아직 열리지 않았거나 결과를 아직 옮기지 않은(미반영) 회의 · 호박색 밑줄 = 그 회의 의장" }),
     el("h4", { class: "sub", text: "최근 기록" }),
     el("ul", { class: "recent" }, ...rec.map(r => el("li", {}, el("time", { text: r.date }), el("span", { text: r.text })))));
   f.append(el("section", { id: "sec-talk", "aria-labelledby": "h-talk" },
-    el("div", { class: "sec-h" }, el("h3", { id: "h-talk" }, el("span", { class: "no", text: "04" }), "말하는 방식과 올해 기록")),
+    el("div", { class: "sec-h" }, el("h3", { id: "h-talk" }, el("span", { class: "no", text: "04" }), `말하는 방식과 ${MY} 기록`)),
     el("div", { class: "two" }, talk, record)));
   /* 출처 */
   const src = p.sources || [];
@@ -832,7 +854,7 @@ function emph(text) {
   if (at < s.length) out.push(s.slice(at));
   return out;
 }
-const voteWord = p => p.seat === "board" || p.seat === "ny" ? "당연직" : p.voter_2026 ? "투표권 있음" : "투표권 없음";
+const voteWord = p => p.seat === "board" || p.seat === "ny" ? "당연직" : voterIn(p, Y) == null ? "올해 명단 미반영" : voterIn(p, Y) ? "투표권 있음" : "투표권 없음";
 const campRank = p => { const i = CAMP_ORDER.indexOf(p.camp); return i < 0 ? CAMP_ORDER.length : i; };
 function ntCert(n) {
   const c = NT.certs[n.cert] ? n.cert : "출처 미확인";
@@ -894,14 +916,14 @@ function buildTalkBoard(box) {
   NT.list.forEach(n => { if (byKey[n.who] && !latest.has(n.who)) latest.set(n.who, n); });
   const rows = [...latest.values()].sort((a, b) => campRank(byKey[a.who]) - campRank(byKey[b.who]) || byKey[a.who]._i - byKey[b.who]._i);
   const up = rows.filter(n => n.chips && Array.isArray(n.chips.next) && n.chips.next[1] === "up");
-  const voters = rows.filter(n => byKey[n.who].voter_2026);
+  const voters = rows.filter(n => voterIn(byKey[n.who], Y));
   const none = people.filter(p => !latest.has(p.key)).map(p => sur(p));
   const head = el("tr", {}, el("th", { text: "사람" }), el("th", { text: "성향" }), el("th", { text: "날짜" }), ...NT.issues.map(([, lab]) => el("th", { text: lab })));
   const body = rows.map(n => {
     const p = byKey[n.who], c = n.chips && typeof n.chips === "object" ? n.chips : {};
     const b = el("button", { type: "button", "data-key": p.key, text: p.name_ko });
     b.addEventListener("click", () => { select(p.key, { push: true }); jump("sec-ptalk"); });
-    return el("tr", { "data-key": p.key, class: p.voter_2026 ? "voter" : null },
+    return el("tr", { "data-key": p.key, class: voterIn(p, Y) ? "voter" : null },
       el("td", { class: "pres" }, b, el("small", { text: voteWord(p) })),
       el("td", { class: "camp" }, el("i", { class: "camp-sq " + campCls(p), style: "margin-right:5px" }), p.camp),
       el("td", { class: "dt" }, el("time", { text: md(n.date) })),
@@ -910,7 +932,7 @@ function buildTalkBoard(box) {
   });
   box.replaceChildren(
     el("p", { class: "nt-sum" }, rows.length
-      ? `정리한 ${rows.length}명(사람마다 가장 최근 정리) · ‘다음 결정’ 칩이 긴축 쪽 ${up.length}명 — 그중 2026 투표권자 ${up.filter(n => byKey[n.who].voter_2026).length}/${voters.length}명. 운영자 칩을 센 것이고 예측이 아닙니다.`
+      ? `정리한 ${rows.length}명(사람마다 가장 최근 정리) · ‘다음 결정’ 칩이 긴축 쪽 ${up.length}명 — ${listed(Y) ? `그중 ${Y} 투표권자 ${up.filter(n => voterIn(byKey[n.who], Y)).length}/${voters.length}명` : `${Y} 투표권 명단 미반영`}. 운영자 칩을 센 것이고 예측이 아닙니다.`
       : "정리한 발언 없음"),
     rows.length ? el("div", { class: "tbl-scroll", tabindex: "0", role: "group", "aria-label": "위원 비교표 — 좁은 화면에서는 가로로 밀어 볼 수 있음" },
       el("table", { class: "dtable nt-table" }, el("thead", {}, head), el("tbody", {}, ...body))) : null,
@@ -1142,15 +1164,15 @@ async function loadRemarks() {
 /* ───────── 위원 모니터 (명단) ───────── */
 function buildRail() {
   const rail = $("rail");
-  rail.append(el("div", { class: "rail-head" }, el("h2", { text: "위원 모니터" }), el("span", { text: `${people.length}명 · 26/27 투표` })),
+  rail.append(el("div", { class: "rail-head" }, el("h2", { text: "위원 모니터" }), el("span", { text: `${people.length}명 · ${yy(Y)}/${yy(Y + 1)} 투표` })),
     el("div", { class: "rail-cols", "aria-hidden": "true" }, el("span", { text: "표지" }), el("span", { text: "이름 · 반대표" }), el("span", { text: "−2 … +2" }), el("span", { text: "투표" })));
   const groups = [["board", "워싱턴 이사회"], ["ny", "뉴욕 연은"], ["bank", "지구 총재"]];
   for (const [seat, label] of groups) {
     const ul = el("ul", { class: "rail-list" });
     people.filter(p => p.seat === seat).forEach(p => {
-      const ds = p.dissents_2026 || [];
+      const ds = dissentsOf(p);
       const b = el("button", { class: "who", type: "button", "data-key": p.key, "aria-current": "false",
-        "aria-label": `${p.name_ko}, ${p.role_short}, 성향 ${p.camp}, 위치 ${fmtS(p.stance_now)}${typeof p.stance_start_2026 === "number" ? "(연초 " + fmtS(p.stance_start_2026) + ")" : ""}, 2026 반대 ${ds.length}회, 2026 투표 ${p.voter_2026 ? "있음" : "없음"}, 2027 투표 ${p.voter_2027 ? "있음" : "없음"}` },
+        "aria-label": `${p.name_ko}, ${p.role_short}, 성향 ${p.camp}, 위치 ${fmtS(p.stance_now)}${typeof p[START] === "number" ? "(연초 " + fmtS(p[START]) + ")" : ""}, ${MY} 반대 ${ds.length}회, ${voteSay(p, Y)}, ${voteSay(p, Y + 1)}` },
         p.seat === "board" ? el("span", { class: "mini-seal board", text: "이" }) : el("span", { class: "mini-seal", text: SEAL(p.district) }),
         el("span", { class: "who-name", text: p.name_ko }), el("span", { class: "who-sur", "aria-hidden": "true", text: sur(p) }),
         el("span", { class: "who-role", text: p.role_short || "" }), meterSvg(p, 56, 14), pipsNode(p), lampsNode(p));
@@ -1164,7 +1186,7 @@ function buildRail() {
       ...CAMP_ORDER.flatMap((c, i) => [i ? " " : "", el("i", { class: "camp-sq " + CAMP[c], style: "margin:0 3px 0 2px" }), c]), "). "),
     "반대표 ", el("span", { class: "pips" }, el("span", { class: "text", text: "◆" })), " 문구 ", el("span", { class: "pips" }, el("span", { class: "up", text: "▲" })), " 인상 ",
     el("span", { class: "pips" }, el("span", { class: "down", text: "▼" })), " 인하",
-    el("span", { class: "wide-only" }, " · ", el("span", { class: "lamp on", text: "26" }), " ", el("span", { class: "lamp on", text: "27" }), " = 그해 투표권")));
+    el("span", { class: "wide-only" }, " · ", el("span", { class: "lamp on", text: yy(Y) }), " ", el("span", { class: "lamp on", text: yy(Y + 1) }), " = 그해 투표권")));
 }
 
 /* ───────── 지구 지도 ───────── */
@@ -1292,7 +1314,7 @@ function specCounts(field) {
 }
 function buildSpectrum() {
   const box = $("spec");
-  const now = specCounts("stance_now"), jan = specCounts("stance_start_2026");
+  const now = specCounts("stance_now"), jan = specCounts(START);
   spec.cnt = { now, jan };
   const nulls = people.filter(p => typeof p.stance_now !== "number");
   /* 한 줄 요약 — 숫자는 데이터에서 센다 */
@@ -1309,7 +1331,7 @@ function buildSpectrum() {
     r.ln = el("i", { class: "ln" }); r.s0 = el("i", { class: "s0" }); r.s1 = el("i", { class: "s1" }); r.mdn = el("i", { class: "mdn" }); r.val = el("span", { class: "spec-val" });
     r.row = el("button", { class: "spec-row", type: "button", "data-key": p.key, "aria-current": "false" },
       el("span", { class: "spec-name" }, p.seat === "board" ? el("span", { class: "mini-seal board", text: "이" }) : el("span", { class: "mini-seal", text: SEAL(p.district) }),
-        sur(p), p.voter_2026 ? el("em", { text: "26" }) : null),
+        sur(p), voterIn(p, Y) ? el("em", { text: yy(Y) }) : null),
       el("span", { class: "spec-track" }, ...[-2, -1, 0, 1, 2].map(v => el("i", { class: "g" + (v === 0 ? " z" : ""), style: `left:${specPos(v)}` })), r.mdn, r.ln, r.s0, r.s1),
       r.val);
     r.row.addEventListener("click", () => select(p.key, { push: true, scroll: true }));
@@ -1317,7 +1339,7 @@ function buildSpectrum() {
   });
   if (nulls.length) {
     const n = $("spec-null");
-    n.append(el("span", { text: "판단 불가(2026 금리 발언 없음):" }));
+    n.append(el("span", { text: `판단 불가(${MY} 금리 발언 없음):` }));
     nulls.forEach(p => { const b = el("button", { class: "namebtn", type: "button", text: p.name_ko }); b.addEventListener("click", () => select(p.key, { push: true, scroll: true })); n.append(b); });
   }
   const sl = $("scale-labels");
@@ -1334,8 +1356,8 @@ function buildSpectrum() {
 function paintSpec(animate) {
   const box = $("spec"), jan = spec.time === "jan";
   box.dataset.time = spec.time; box.dataset.color = spec.color;
-  const mainOf = p => jan ? (typeof p.stance_start_2026 === "number" ? p.stance_start_2026 : p.stance_now) : p.stance_now;
-  const otherOf = p => jan ? p.stance_now : p.stance_start_2026;
+  const mainOf = p => jan ? (typeof p[START] === "number" ? p[START] : p.stance_now) : p.stance_now;
+  const otherOf = p => jan ? p.stance_now : p[START];
   const c = spec.cnt[spec.time], o = spec.cnt[jan ? "now" : "jan"], oLab = jan ? NOW_LBL : "1월";
   /* 셈 칸 */
   const tile = (cls, lb, v, unit, was) => el("div", { class: "tile " + cls }, el("div", { class: "lb", text: lb }), el("span", { class: "vl" }, String(v), unit ? el("small", { text: unit }) : null), el("span", { class: "was", text: was }));
@@ -1352,16 +1374,16 @@ function paintSpec(animate) {
   order.forEach(r => {
     const p = r.p, m = mainOf(p), ot = otherOf(p);
     const vote = spec.color === "vote", unk = campCls(p) === "unk";
-    const col = vote ? (p.voter_2026 ? "var(--amber)" : "#6a6a6a") : campVar(p);
+    const col = vote ? (voterIn(p, Y) ? "var(--amber)" : "#6a6a6a") : campVar(p);
     const lo = Math.min(ot ?? m, m), hi = Math.max(ot ?? m, m);
     r.ln.style.left = specPos(lo); r.ln.style.width = `calc(${specPos(hi)} - ${specPos(lo)})`; r.ln.style.background = col; r.ln.style.display = hi > lo ? "" : "none";
     r.s0.style.left = specPos(typeof ot === "number" ? ot : m); r.s0.style.display = typeof ot === "number" && ot !== m ? "" : "none";
     r.s1.style.left = specPos(m);
-    r.s1.style.background = vote ? (p.voter_2026 ? "var(--amber)" : "#000") : (unk ? "#000" : col);
-    r.s1.style.border = vote ? (p.voter_2026 ? "0" : "2px solid #8a8a8a") : (unk ? "2px dashed var(--unk)" : "0");
+    r.s1.style.background = vote ? (voterIn(p, Y) ? "var(--amber)" : "#000") : (unk ? "#000" : col);
+    r.s1.style.border = vote ? (voterIn(p, Y) ? "0" : "2px solid #8a8a8a") : (unk ? "2px dashed var(--unk)" : "0");
     r.mdn.style.left = specPos(c.med);
     r.val.textContent = fmtS(m);
-    r.row.setAttribute("aria-label", `${p.name_ko}: ${jan ? "1월" : NOW_LBL} ${fmtS(m)}, ${jan ? NOW_LBL : "1월"} ${fmtS(ot)}, 성향 ${p.camp}, 2026 투표 ${p.voter_2026 ? "있음" : "없음"} (운영자 해석)`);
+    r.row.setAttribute("aria-label", `${p.name_ko}: ${jan ? "1월" : NOW_LBL} ${fmtS(m)}, ${jan ? NOW_LBL : "1월"} ${fmtS(ot)}, 성향 ${p.camp}, ${voteSay(p, Y)} (운영자 해석)`);
     box.append(r.row);
   });
   if (go) {
@@ -1377,7 +1399,8 @@ function paintSpec(animate) {
   } else box.classList.remove("moving");
   const key = $("spec-key");
   key.replaceChildren(...(spec.color === "vote"
-    ? [el("span", {}, el("i", { style: "background:var(--amber)" }), "2026 투표권"), el("span", {}, el("i", { style: "background:#000;border:2px solid #8a8a8a" }), "투표권 없음")]
+    ? (listed(Y) ? [el("span", {}, el("i", { style: "background:var(--amber)" }), `${Y} 투표권`), el("span", {}, el("i", { style: "background:#000;border:2px solid #8a8a8a" }), "투표권 없음")]
+      : [el("span", { text: `${Y} 투표권 명단 미반영 — 모두 투표권 없음 색` })])
     : CAMP_ORDER.map(cn => el("span", {}, el("i", { style: cn === "미정" ? "background:#000;border:2px dashed var(--unk)" : `background:var(--${CAMP[cn]})` }), cn))),
     el("span", { text: `찬 점 = ${jan ? "1월 연초" : NOW_LBL} · 빈 원 = ${jan ? NOW_LBL : "1월 연초"} · 호박색 점선 = 중간값 ${fmtS(c.med)}` }),
     el("span", { text: spec.color === "vote" ? "색: 투표권 — 성향과 위치가 어긋나는 사람은 ‘성향’으로 보면 보인다" : "색: 성향(운영자 분류 — 위치 숫자와 따로 붙인 것이라 둘이 어긋나는 사람이 볼거리)" }));
@@ -1387,8 +1410,9 @@ function paintSpec(animate) {
 function buildLedger() {
   const t = $("ledger");
   const rows = [];
-  people.filter(p => p.voter_2026).forEach(p => rows.push({ key: p.key, name: sur(p), full: p.name_ko, p }));
-  for (const [k, o] of Object.entries(OFFROSTER)) rows.splice(people.filter(p => p.voter_2026 && p.seat === "board").length, 0, { key: k, name: o.name, full: o.full, off: o });
+  people.filter(p => voterIn(p, MY)).forEach(p => rows.push({ key: p.key, name: sur(p), full: p.name_ko, p }));
+  for (const [k, o] of Object.entries(OFFROSTER)) if (o.year === MY) rows.splice(people.filter(p => voterIn(p, MY) && p.seat === "board").length, 0, { key: k, name: o.name, full: o.full, off: o });
+  const ly = $("ledger-year"); if (ly) ly.textContent = String(MY);   // 껍데기(people.html)의 해는 자바스크립트가 없을 때만 — 절 번호·글은 껍데기 것 그대로
   const cell = (r, m) => {
     if (r.p) return cellOf(r.p, m);
     if (m.date > r.off.until) return { t: "before" };
@@ -1399,7 +1423,7 @@ function buildLedger() {
   const decShort = m => /인상/.test(m.decision) ? (/(\+\d+bp)/.exec(m.decision) || ["인상"])[0].replace("bp", "") : /동결/.test(m.decision) ? "동결" : /인하/.test(m.decision) ? "인하" : (m.decision || "");
   const upper = m => { const r = /(\d+\.\d+)~(\d+\.\d+)%/.exec(m.decision || ""); return r ? r[2] : null; };
   const nm = nextMeeting();
-  t.append(el("caption", { class: "sr", text: "2026 FOMC 회의별 투표권자의 표 — 머리 다섯 줄: 회의 날짜, 결정, 발표된 표 수, 상단 금리(%), 의장" }));
+  t.append(el("caption", { class: "sr", text: `${MY} FOMC 회의별 투표권자의 표 — 머리 다섯 줄: 회의 날짜, 결정, 발표된 표 수, 상단 금리(%), 의장` }));
   const r1 = el("tr", { class: "r-date" }, el("th", { class: "rowh", scope: "col", text: "회의" }));
   const r2 = el("tr", { class: "r-dec" }, el("th", { class: "rowh", scope: "row", text: "결정" }));
   const r3 = el("tr", { class: "r-tally" }, el("th", { class: "rowh", scope: "row", text: "표" }));
@@ -1452,13 +1476,14 @@ function buildLedger() {
   const ol = $("meets");
   meetings.forEach(m => ol.append(el("li", {}, el("time", { text: md(m.date) }),
     el("div", {}, el("b", { text: decOf(m) }), m.vote ? ` · ${m.vote}` : "", m.note ? el("span", { text: " — " + m.note }) : null))));
-  /* 2027 교대 */
-  const sw = $("swap");
-  const outP = people.filter(p => p.voter_2026 && !p.voter_2027), inP = people.filter(p => !p.voter_2026 && p.voter_2027);
+  /* 교대 — 장부의 해(MY)와 그다음 해의 투표권 칸을 견준다. 한쪽 칸이 아직 없으면 그렇다고만 */
+  const sw = $("swap"), NY = MY + 1;
+  if (!listed(MY) || !listed(NY)) { sw.append(el("div", { class: "swap-note", text: `${listed(MY) ? NY : MY} 투표권 명단 미반영(기준일 ${DATA.asof || "—"}) — 교대를 견주지 않음` })); return; }
+  const outP = people.filter(p => voterIn(p, MY) && !voterIn(p, NY)), inP = people.filter(p => !voterIn(p, MY) && voterIn(p, NY));
   const li = p => { const b = el("button", { type: "button" }, el("i", { class: "camp-sq " + campCls(p) }), p.name_ko, el("small", { text: `${p.camp} · ${p.seat === "board" ? "이사" : SEAL(p.district)}` })); b.addEventListener("click", () => select(p.key, { push: true, scroll: true })); return el("li", {}, b); };
-  sw.append(el("div", { class: "out" }, el("h4", { text: `2027년에 투표권을 내려놓는 ${outP.length}명` }), el("ul", {}, ...outP.map(li))),
-    el("div", { class: "in" }, el("h4", { text: `2027년에 투표권을 받는 ${inP.length}명` }), el("ul", {}, ...inP.map(li))),
-    el("div", { class: "swap-note" }, "지구 총재 투표권의 해마다 돌아가는 몫(자료의 2026·2027 투표권 칸 그대로). 라벨은 성향(운영자 분류). 조건: ",
+  sw.append(el("div", { class: "out" }, el("h4", { text: `${NY}년에 투표권을 내려놓는 ${outP.length}명` }), el("ul", {}, ...outP.map(li))),
+    el("div", { class: "in" }, el("h4", { text: `${NY}년에 투표권을 받는 ${inP.length}명` }), el("ul", {}, ...inP.map(li))),
+    el("div", { class: "swap-note" }, `지구 총재 투표권의 해마다 돌아가는 몫(자료의 ${MY}·${NY} 투표권 칸 그대로). 라벨은 성향(운영자 분류). 조건: `,
       ...people.filter(p => p.voter_note).flatMap((p, i) => [i ? " · " : "", `${sur(p)} — ${p.voter_note}`])));
 }
 
@@ -1521,13 +1546,14 @@ function buildKeys() {
 }
 function buildTape() {
   const tape = $("tape");
+  tape.setAttribute("aria-label", (tape.getAttribute("aria-label") || "").replace(/^\d{4}년/, MY + "년"));
   const who = (key, cls, text) => el("span", { class: "tw" + (cls ? " " + cls : ""), "data-key": key, text });
   const items = [];
   meetings.forEach(m => items.push({ d: m.date, node: () => el("span", { class: "tape-item" }, el("time", { text: m.date.slice(2) }),
     el("span", { text: "FOMC " + (m.vote == null ? `${waitsResult(m) ? "결과 미반영" : "예정"} ${md(m.first_day || m.date)}~${m.date.slice(8)}` : m.decision) }),
     m.vote ? el("em", { text: m.vote }) : null,
     (m.dissents || []).length ? el("small", {}, "반대 ", ...m.dissents.flatMap((x, i) => { const s = SIDE(x.side); return [i ? " " : "", who(x.key, s.cls, s.mark + nameOfKey(x.key))]; })) : null) }));
-  (DATA.events_2026 || []).forEach(e => items.push({ d: e.date, node: () => {
+  (DATA["events_" + MY] || []).forEach(e => items.push({ d: e.date, node: () => {
     /* 사건 글 안의 이름(keys에 적힌 사람의 성)을 표시해 두면, 그 사람을 고를 때 호박색으로 켜진다 */
     const names = (e.keys || []).filter(k => byKey[k]).map(k => [sur(byKey[k]), k]).filter(([nm]) => nm);
     const span = el("span");
@@ -1566,7 +1592,8 @@ function setKeys(on, save) {
 function tickDday() {
   const n = nextMeeting(), box = $("dday");
   box.replaceChildren();
-  if (!n) { box.append(el("b", { text: "2026 일정 끝" })); return; }
+  /* 다음 회의 칸이 없다 — 올해 마지막 회의가 지났는데 내년 일정을 아직 넣지 않았거나(12월 뒤), 해가 바뀌었는데 올해 일정이 없다 */
+  if (!n) { box.append(el("b", { text: Y === MY ? `다음 해 일정 미입력(${Y + 1} · 기준일 ${DATA.asof || "—"})` : `${Y} 일정 미입력(기준일 ${DATA.asof || "—"})` })); return; }
   box.append(el("span", { class: "dlong", text: "FOMC " }), el("b", { text: `${md(n.start)}~${n.m.date.slice(8)}` }), " ", el("strong", { text: n.label }));
 }
 function buildSearch() {
@@ -1652,8 +1679,8 @@ function buildStatus() {
   const stops = people.flatMap(p => p.journey || []);
   const cnt = c => stops.filter(j => j.cert === c).length;
   const kv = (k, v) => el("span", {}, k + " ", el("b", { text: String(v) }));
-  $("status").append(...[["기준일", DATA.asof || "—"], ["위원", people.length], ["2026 투표", people.filter(p => p.voter_2026).length], ["회의", `${held.length}/${meetings.length}`],
-    ["반대표", `${dis.length}(${new Set(dis.map(d => d.key)).size}명)`]].map(([k, v]) => kv(k, v)));
+  $("status").append(...[["기준일", DATA.asof || "—"], ["위원", people.length], [`${Y} 투표`, listed(Y) ? people.filter(p => voterIn(p, Y)).length : "명단 미반영"], [`${MY} 회의`, `${held.length}/${meetings.length}`],
+    [`${MY} 반대표`, `${dis.length}(${new Set(dis.map(d => d.key)).size}명)`]].map(([k, v]) => kv(k, v)));
   /* 이력은 확인 수준별 셈과 한 덩어리로 — 셋의 합이 이력 수와 맞을 때만 '=' 꼴 */
   const lv = [["1차", cnt("1차")], ["2차", cnt("2차")], ["사전 지식", cnt("사전 지식")]];
   const sums = lv.reduce((a, [, v]) => a + v, 0) === stops.length;
@@ -1665,7 +1692,7 @@ function buildStatus() {
 }
 function buildNotes() {
   const asof = DATA.asof || "";
-  $("h1-small").textContent = `FOMC 2026 · 참가자 ${people.length}명 · 참고 — 예측 아님`;
+  $("h1-small").textContent = `FOMC ${MY} · 참가자 ${people.length}명 · 참고 — 예측 아님`;
   const c = $("caveat");
   const toNotes = el("button", { type: "button", text: "전문 ↓" }); toNotes.addEventListener("click", () => jump("sec-notes"));
   const draft = DATA.review !== "approved";
@@ -1679,9 +1706,12 @@ function buildNotes() {
   const ol = $("notes");
   (DATA.notes || []).forEach(t => ol.append(el("li", { text: t })));
   if (DATA.camp_note) ol.append(el("li", { text: DATA.camp_note }));
-  const now = specCounts("stance_now"), jan = specCounts("stance_start_2026");
+  const now = specCounts("stance_now"), jan = specCounts(START);
   const nulls = people.filter(p => typeof p.stance_now !== "number").map(sur).join("·");
-  ol.append(el("li", { text: "이 페이지가 덧붙인 것(사실 자료 아님): 도시 약호(공항 약호를 닮게 붙인 이름표) · 지구 바탕색 · 표결 장부의 ‘다수’ 칸(반대 기록이 없는 투표권자를 다수 쪽으로 보고 발표된 표 수와 맞춰 본 것)과 ‘취임 전’ 칸(지금 자리 기록의 시작일 — 워시 2026-05-22) · 마이런의 마지막 회의(2026 사건 기록의 05-22 워시 취임 무렵 퇴임으로 보고 그 뒤를 ‘위원 아님’으로) · 장부의 상단 금리 줄(결정 문구 범위의 윗값) · " +
+  const sinceAll = people.filter(p => voterIn(p, MY)).map(p => [p, memberSince(p)]).filter(x => x[1]).map(([p, d]) => `${sur(p)} ${d}`).join(" · ") || `${MY}년엔 없음`;
+  const offAll = Object.values(OFFROSTER).filter(o => o.year === MY)
+    .map(o => `${o.name}의 마지막 회의(${o.year} 사건 기록의 ${o.until.slice(5)} 워시 취임 무렵 퇴임으로 보고 그 뒤를 ‘위원 아님’으로) · `).join("");
+  ol.append(el("li", { text: `이 페이지가 덧붙인 것(사실 자료 아님): 도시 약호(공항 약호를 닮게 붙인 이름표) · 지구 바탕색 · 표결 장부의 ‘다수’ 칸(반대 기록이 없는 투표권자를 다수 쪽으로 보고 발표된 표 수와 맞춰 본 것)과 ‘취임 전’ 칸(지금 자리 기록의 시작일 — ${sinceAll}) · ${offAll}장부의 상단 금리 줄(결정 문구 범위의 윗값) · ` +
     `스펙트럼의 셈 칸과 중간값(운영자 해석 숫자를 센 것이라 이것도 운영자 해석 — ${NOW_LBL} 매파 쪽 ${now.hawk}·0 ${now.zero}·비둘기 쪽 ${now.dove}·중간값 ${fmtS(now.med)}, 1월 ${jan.hawk}·${jan.zero}·${jan.dove}·${fmtS(jan.med)}, 판단 불가 ${nulls} 제외) · ` +
     "위원 모니터의 기울기 눈금(같은 위치 숫자를 그린 것) · ‘19명 겹침’의 도시별 사람 수(걸어온 길의 장소 글자로 센 것 — 확인 수준이 섞여 있다) · 환승역 집계 · 다음 회의까지 D-n(보는 기기의 한국 날짜 기준). 사진은 각 기관의 공식 사진 사본(이사회 공공 영역 · 뉴욕 연은 약관 · 그 밖은 비상업적 이용과 출처 표기 — 운영자 결정) — 사람마다 이름 아래 출처 줄, 기관 로고는 쓰지 않았다." }));
 }

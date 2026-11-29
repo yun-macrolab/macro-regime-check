@@ -566,6 +566,57 @@ class DataTest(unittest.TestCase):
             for d in p["dissents_2026"]:
                 self.assertIn((d["date"], p["key"], d["side"]), held, p["key"])
 
+    def test_year_fields_follow_the_naming_rule(self):
+        # 해마다 바뀌는 칸은 이름 끝에 연도(<이름>_<연도>)를 붙이고, people.js는 보는 날의 해로 그 이름을 지어 읽는다(2026-11-29 감사:
+        # 해마다 코드 51곳 · 자료 429곳을 손으로 옮기던 일). 규칙은 자료 머리 주석에 적고, 칸 이름은 그 규칙 밖으로 나가지 않는다
+        head = read("people-data.js").split("window.PEOPLE_DATA", 1)[0]
+        for name in ("voter_<연도>", "dissents_<연도>", "stance_start_<연도>", "meetings_<연도>", "events_<연도>"):
+            self.assertIn(name, head, "자료 머리 주석에 연도 칸 이름 규칙이 없다")
+        yearly = re.compile(r"^(?P<name>[a-z_]+?)_(?P<y>\d{4})$")
+        top = {k: yearly.match(k) for k in self.data if re.search(r"\d{4}", k)}
+        for k, m in top.items():
+            self.assertIsNotNone(m, f"{k}: 연도가 든 칸은 <이름>_<연도> 꼴")
+            self.assertIn(m["name"], ("meetings", "events"), k)
+            self.assertTrue(2020 <= int(m["y"]) <= 2099, k)
+            self.assertIsInstance(self.data[k], list, k)
+            for x in self.data[k]:                                        # 그 해의 칸에는 그 해의 날짜만
+                self.assertTrue(x["date"].startswith(m["y"] + "-"), f"{k}: {x['date']}")
+        meeting_years = {m["y"] for m in top.values() if m["name"] == "meetings"}
+        self.assertTrue(meeting_years, "회의 칸(meetings_<연도>)이 하나도 없다")
+        voter_years = set()
+        for p in self.people:
+            for k in p:
+                if not re.search(r"\d{4}", k):
+                    continue
+                m = yearly.match(k)
+                self.assertIsNotNone(m, f"{p['key']}.{k}: 연도가 든 칸은 <이름>_<연도> 꼴")
+                self.assertIn(m["name"], ("voter", "dissents", "stance_start"), f"{p['key']}.{k}")
+                self.assertTrue(2020 <= int(m["y"]) <= 2099, f"{p['key']}.{k}")
+                if m["name"] == "voter":
+                    voter_years.add(m["y"])
+                    self.assertIsInstance(p[k], bool, f"{p['key']}.{k}")
+                if m["name"] == "dissents":
+                    self.assertTrue(all(d["date"].startswith(m["y"] + "-") for d in p[k]), f"{p['key']}.{k}")
+        for y in voter_years | meeting_years:                             # 한 해의 명단은 모두에게 있거나 아무에게도 없다(일부만 넣으면
+            have = [p["key"] for p in self.people if f"voter_{y}" in p]   # 나머지가 '명단 미반영'으로 섞인다). 회의가 있는 해는 명단도
+            self.assertEqual(len(have), len(self.people), f"voter_{y}: 일부 사람에게만 있다 — {have}")
+
+    def test_page_reads_the_year_fields_by_year(self):
+        # people.js에 연도가 박힌 칸 이름이 없다 — 연도(Y = todayKST()의 해, 장부의 해 MY)로 이름을 지어 읽는다. 연도 숫자는
+        # 명단 밖 위원(OFFROSTER — 그 장부의 해가 사실 자료)에만 남는다. 주석의 날짜(운영자 결정일 등)는 세지 않는다
+        js = read("people.js")
+        self.assertIsNone(re.search(r"[a-z_]+_20\d\d", js), "연도가 박힌 칸 이름(예: voter_2026)이 남았다")
+        for code in ('const Y = +todayKST().slice(0, 4);', 'DATA["meetings_" + MY]', 'p["voter_" + y]', '"stance_start_" + MY',
+                     'p["dissents_" + MY]', 'DATA["events_" + MY]', 'DATA["meetings_" + y]', '"올해 명단 미반영"', "다음 해 일정 미입력("):
+            self.assertIn(code, js)
+        bare = re.sub(r"/\*.*?\*/", "", js, flags=re.S)                     # 덩이 주석을 빼고
+        bare = re.sub(r"(?m)(^|\s)//\s.*$", "", bare)                        # 줄 끝 주석도(주소의 //는 앞이 공백이 아니라 남는다)
+        left = [ln.strip() for ln in bare.splitlines() if re.search(r"20[2-9]\d", ln)]
+        self.assertEqual(len(left), 1, left)
+        self.assertTrue(left[0].startswith("const OFFROSTER = "), left)
+        self.assertIn('year: 2026, until: "2026-05-22"', left[0])          # 그 해 장부에서만 명단 밖 위원을 줄에 넣는다(o.year === MY)
+        self.assertIn("if (o.year === MY)", js)
+
     def test_map_is_precomputed_paths(self):
         mp = self.data["map"]
         self.assertTrue(mp["w"] > 0 and mp["h"] > 0)

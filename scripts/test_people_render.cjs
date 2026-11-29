@@ -5,7 +5,7 @@
 // 인용마다 출처와 전언 표시(띠에도) · 사람마다 기준선 확인 상태 · 이 사람 발언이 없을 때 파일이 담은 기간 · 늦게 온 띠의 스크롤 맞춤 ·
 // 틀린 발언은 그것만 빠짐 · 머리의 꼴이 틀리거나 파일이 없거나 받지 못하면 '자동 발언 기록 없음' 한 줄 · 한 번만 · 같은 출처 ·
 // no-store로 읽음 · 글은 글자로만 · 옛 기준선에 견준 발언의 기준일 표시 · 주의 줄의 사람마다 확인 셈 · 자료의 읽기 전에 글 그대로 ·
-// 고정 시계로 날짜가 지난 회의(결과 미반영)와 회의 날의 꼬리말 · 2027년의 '2026' 표기 · 출처 줄의 '매체 미기재'와 '요약 제목' ·
+// 고정 시계로 날짜가 지난 회의(결과 미반영)와 회의 날의 꼬리말 · 2027년의 '2026' 표기 · 연도를 날짜에서(voter_<연도> · meetings_<연도>, 칸이 없으면 미반영) · 출처 줄의 '매체 미기재'와 '요약 제목' ·
 // 지구의 근사 설명(표의 줄 · 두 지도의 표지) · 위치의 때 이름(자료의 stance_label) · 기준선 칸의 '주로 이 세 칸'.
 // 모양(칩 색 · 좁은 화면)은 여기서 볼 수 없다 — 그건 브라우저로 확인한다.
 const { test } = require('node:test');
@@ -19,6 +19,7 @@ const ROOT = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(ROOT, 'site', name), 'utf8');
 const HTML = read('people.html'), DATA_JS = read('people-data.js'), JS = read('people.js');
 const IDS = [...HTML.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
+const SHELL_LABEL = /<[a-z]+\b[^>]*?\bid="([^"]+)"[^>]*?\baria-label="([^"]*)"/g;
 
 class Text { constructor(t) { this.data = String(t); this.parent = null; } get nodeType() { return 3; } get textContent() { return this.data; } }
 class Elem {
@@ -73,6 +74,7 @@ function boot(answer, hash = '', prep = null, now = null) {
   doc.root = new Elem('html', doc);
   const body = new Elem('body', doc); doc.root.append(body);
   for (const id of IDS) { const n = new Elem(id === 'dmap' ? 'svg' : 'div', doc); n.setAttribute('id', id); body.append(n); }
+  for (const [, id, lbl] of HTML.matchAll(SHELL_LABEL)) doc.ids[id].setAttribute('aria-label', lbl);   // 껍데기의 aria-label — 자바스크립트가 그 글을 고쳐 쓰는 곳(띠의 해)을 본다
   doc.documentElement = doc.root; doc.body = body;
   doc.createElement = tag => new Elem(tag, doc);
   doc.createElementNS = (ns, tag) => new Elem(tag, doc);
@@ -385,9 +387,9 @@ test('a meeting whose date has passed without a result is not called upcoming (f
   assert.equal(foot8[0].textContent, '회의 중');
   assert.equal(foot8[0].attrs.title, '회의 중(한국 날짜)');
   assert.match(d8.doc.getElementById('tape').textContent, /FOMC 예정 12-08~09/);
-  // 결정일 다음 날(한국 12-10) — 일정은 끝났고, 결과를 옮기기 전의 12월 회의는 '미반영'
+  // 결정일 다음 날(한국 12-10) — 올해 일정은 끝났고(내년 칸 없음 — 아래 연도 검사), 결과를 옮기기 전의 12월 회의는 '미반영'
   const d10 = boot(file([]), '', pinDec, kst('2026-12-10T10:00:00'));
-  assert.equal(d10.doc.getElementById('dday').textContent, '2026 일정 끝');
+  assert.equal(d10.doc.getElementById('dday').textContent, '다음 해 일정 미입력(2027 · 기준일 2026-11-04)');
   const dec = byClass(d10.doc.getElementById('ledger'), 'r-dec')[0];
   assert.equal(dec.kids[dec.kids.length - 1].textContent, '미반영');
   const foot = byClass(d10.doc.getElementById('ledger'), 'soon');
@@ -412,6 +414,88 @@ test('a meeting whose date has passed without a result is not called upcoming (f
   const ft = y27.doc.getElementById('file').textContent;
   assert.match(ft, /2026 투표권 없음 — 토론·점도표만/);
   assert.doesNotMatch(ft, /올해 (투표권|반대 기록)/);
+});
+
+test('the year comes from the Korean date: voter_<year> and meetings_<year>, and a missing year says so (fixed clocks)', async () => {
+  // 해마다 코드를 고치지 않는다 — 올해(Y)는 한국 날짜의 해, 장부의 해(MY)는 회의 칸이 있는 가장 늦은 해(올해까지). 지어낸 날짜 넷:
+  // 2026년 중 · 마지막 회의 뒤(2026-12-10) · 교대 뒤(2027-01-02, voter_2027 있음) · 칸 없는 해(2028-01-02)
+  const kst = s => Date.parse(s + '+09:00');
+  const pinDec = d => Object.assign(d.meetings_2026[d.meetings_2026.length - 1],
+    { first_day: '2026-12-08', date: '2026-12-09', decision: '예정', vote: null, dissents: [] });
+  const txt = (t, id) => t.doc.getElementById(id).textContent;
+  const vrow = t => byClass(t.doc.getElementById('file'), 'vrow')[0].kids.map(k => [k.textContent, k.cls().filter(c => c !== 'lamp').join(' ')]);
+  const note = t => byClass(t.doc.getElementById('file'), 'badge-note')[0].textContent;
+  const diss = t => byClass(t.doc.getElementById('file'), 'diss')[0].textContent;
+  const railHead = t => byClass(t.doc.root, 'rail-head')[0].textContent;
+  const ledgerNames = t => all(t.doc.getElementById('ledger'), n => n.tag === 'tbody')[0].kids.map(r => r.attrs['data-key']);
+  const swapHeads = t => all(t.doc.getElementById('swap'), n => n.tag === 'h4').map(n => n.textContent);
+  const D = (() => { const s = { window: {} }; vm.runInNewContext(DATA_JS, s); return s.window.PEOPLE_DATA; })();
+  const count = y => D.people.filter(p => p['voter_' + y]).length;
+  assert.equal(D.people.find(p => p.key === 'barkin').voter_2026, false);                       // 이 검사가 기대는 자료(바킨 2027 교대)
+  assert.equal(D.people.find(p => p.key === 'barkin').voter_2027, true);
+  assert.ok(!('voter_2028' in D.people[0]) && !('meetings_2027' in D));
+
+  // ① 2026년 중 — 올해 2026 · 내년 2027, 다음 회의까지 D-n
+  const mid = boot(file([]), '#barkin', pinDec, kst('2026-06-01T10:00:00'));
+  assert.equal(txt(mid, 'dday'), 'FOMC 06-16~17 D-15');
+  assert.deepEqual(vrow(mid), [['2026 투표 없음', ''], ['2027 투표', 'on']]);
+  assert.equal(note(mid), '운영자 분류 · 투표권 없음');
+  assert.equal(diss(mid), '2026 투표권 없음 — 토론·점도표만');
+  assert.equal(txt(mid, 'ledger-year'), '2026');
+  assert.match(txt(mid, 'status'), new RegExp(`2026 투표 ${count(2026)}`));
+  assert.match(railHead(mid), /19명 · 26\/27 투표$/);
+  assert.deepEqual(swapHeads(mid), ['2027년에 투표권을 내려놓는 4명', '2027년에 투표권을 받는 4명']);
+  assert.ok(ledgerNames(mid).includes('miran'));                                                  // 2026 장부의 명단 밖 위원
+
+  // ② 2026-12-10 — 그 해 마지막 회의가 지났고 다음 해 일정이 없다. 다음 해 칸을 넣으면 그 회의를 센다
+  const dec = boot(file([]), '#barkin', pinDec, kst('2026-12-10T10:00:00'));
+  assert.equal(txt(dec, 'dday'), '다음 해 일정 미입력(2027 · 기준일 2026-11-04)');
+  const jan27 = { first_day: '2027-01-26', date: '2027-01-27', decision: '예정', vote: null, chair: 'warsh', dissents: [] };
+  const decNext = boot(file([]), '#barkin', d => { pinDec(d); d.meetings_2027 = [jan27]; }, kst('2026-12-10T10:00:00'));
+  assert.equal(txt(decNext, 'dday'), 'FOMC 01-26~27 D-47');
+  assert.equal(txt(decNext, 'ledger-year'), '2026');                                    // 장부는 아직 올해 것
+
+  // ③ 2027-01-02 — 교대 뒤: 투표권은 voter_2027(1월 1일부터), 회의 칸이 아직 없어 장부 · 반대표는 2026 이름 그대로
+  const y27 = boot(file([]), '#barkin', pinDec, kst('2027-01-02T10:00:00'));
+  assert.deepEqual(vrow(y27), [['2027 투표', 'on'], ['2028 명단 미반영', 'na']]);
+  assert.equal(note(y27), '운영자 분류 · 투표권 있음');
+  assert.equal(diss(y27), '2026 투표권 없음 — 토론·점도표만');
+  assert.equal(txt(y27, 'dday'), '2027 일정 미입력(기준일 2026-11-04)');
+  assert.equal(txt(y27, 'ledger-year'), '2026');
+  assert.match(txt(y27, 'status'), new RegExp(`2027 투표 ${count(2027)}`));
+  const held26 = D.meetings_2026.filter(m => m.vote).length;                                      // 회의·반대표는 장부의 해(2026)라 그 해를 붙인다 — 올해(2027) 숫자와 섞이지 않게
+  assert.match(txt(y27, 'status'), new RegExp(`2026 회의 ${held26}/${D.meetings_2026.length}2026 반대표 \\d+\\(\\d+명\\)`));
+  assert.match(railHead(y27), /19명 · 27\/28 투표$/);
+  assert.deepEqual(swapHeads(y27), ['2027년에 투표권을 내려놓는 4명', '2027년에 투표권을 받는 4명']);
+  assert.equal(ledgerNames(y27).length, count(2026) + 1);                                        // 2026 투표권자 + 마이런
+  const ham = boot(file([]), '#hammack', pinDec, kst('2027-01-02T10:00:00'));                   // 2026에 투표 · 2027엔 없음
+  assert.equal(note(ham), '운영자 분류 · 투표권 없음');
+  assert.match(diss(ham), /^반대 3회 — /);
+  //    2027 회의 칸을 넣으면 장부가 2027로 — 2026 장부의 명단 밖 위원은 빠지고, 2028 명단이 없어 교대는 견주지 않는다
+  const y27m = boot(file([]), '#barkin', d => { d.meetings_2027 = [jan27]; }, kst('2027-01-02T10:00:00'));
+  assert.equal(txt(y27m, 'ledger-year'), '2027');
+  assert.match(txt(y27m, 'status'), /2027 회의 0\/12027 반대표 0\(0명\)/);
+  const tapeLabel = HTML.match(/id="tape"[^>]*?aria-label="(\d{4})년([^"]+)"/);                   // 껍데기의 띠 이름표가 'NNNN년…' 꼴이어야 해를 고쳐 쓴다
+  assert.ok(tapeLabel, '껍데기(people.html)의 띠 aria-label이 해로 시작하지 않는다');
+  assert.equal(y27.doc.getElementById('tape').attrs['aria-label'], '2026년' + tapeLabel[2]);
+  assert.equal(y27m.doc.getElementById('tape').attrs['aria-label'], '2027년' + tapeLabel[2]);
+  assert.equal(txt(y27m, 'dday'), 'FOMC 01-26~27 D-24');
+  assert.ok(!ledgerNames(y27m).includes('miran'));
+  assert.equal(ledgerNames(y27m).length, count(2027));
+  assert.equal(txt(y27m, 'swap'), '2028 투표권 명단 미반영(기준일 2026-11-04) — 교대를 견주지 않음');
+  assert.equal(diss(y27m), '2027 반대 기록 없음');
+
+  // ④ 2028-01-02 — 그 해 칸(voter_2028)이 없다: '투표권 있음/없음'이라 하지 않고 '올해 명단 미반영'
+  const y28 = boot(file([]), '#barkin', pinDec, kst('2028-01-02T10:00:00'));
+  assert.equal(note(y28), '운영자 분류 · 올해 명단 미반영');
+  assert.deepEqual(vrow(y28), [['2028 명단 미반영', 'na'], ['2029 명단 미반영', 'na']]);
+  assert.match(txt(y28, 'status'), /2028 투표 명단 미반영/);
+  assert.equal(txt(y28, 'dday'), '2028 일정 미입력(기준일 2026-11-04)');
+  assert.equal(txt(y28, 'ledger-year'), '2026');
+  const board = boot(file([]), '#warsh', pinDec, kst('2028-01-02T10:00:00'));                   // 이사는 명단과 무관하게 당연직
+  assert.equal(note(board), '운영자 분류 · 당연직');
+  for (const t of [y27, y28]) assert.match(txt(t, 'file'), /04말하는 방식과 2026 기록/);       // '올해 기록'이라 하지 않는다 — 보이는 것은 2026 기록
+  assert.match(txt(y27m, 'file'), /04말하는 방식과 2027 기록/);
 });
 
 test('each district shows its state-level approximation on hover — the table row and the map seals', async () => {
