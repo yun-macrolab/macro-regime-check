@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "generated_at": "2026-11-28T03:58:53+00:00",
+  "generated_at": "2026-12-01T10:58:46+00:00",
   "notice": "날짜별 공개 기록(data/history)끼리 견준 것이다. 예측이 아니고 투자 판단이나 권유가 아니다.",
-  "asof": "2026-11-28",
+  "asof": "2026-12-01",
   "headline": [
     "핵심 신호 2/11 · 1주 전 1/11",
     "1주 사이 바뀐 규칙 1개: 지준과 통화승수(미충족→충족)",
@@ -12,89 +12,7 @@
     {
       "key": "prev",
       "label": "직전 기록",
-      "from": "2026-11-27",
-      "rules": [
-        {
-          "key": "reserves_multiplier",
-          "title": "지준과 통화승수",
-          "from": "not_met",
-          "to": "met"
-        }
-      ],
-      "met": {
-        "from": 1,
-        "to": 2,
-        "total_from": 13,
-        "total_to": 13
-      },
-      "core": {
-        "from": "1/11",
-        "to": "2/11"
-      },
-      "neutral": {
-        "from": "0/2",
-        "to": "0/2"
-      },
-      "candidate": {
-        "from": "A′",
-        "to": "A′"
-      },
-      "transition": {
-        "from": 1,
-        "to": 1
-      },
-      "health": {
-        "lost": [],
-        "recovered": [],
-        "stale": [],
-        "fresh": []
-      }
-    },
-    {
-      "key": "w1",
-      "label": "1주 전",
-      "from": "2026-11-21",
-      "rules": [
-        {
-          "key": "reserves_multiplier",
-          "title": "지준과 통화승수",
-          "from": "not_met",
-          "to": "met"
-        }
-      ],
-      "met": {
-        "from": 1,
-        "to": 2,
-        "total_from": 13,
-        "total_to": 13
-      },
-      "core": {
-        "from": "1/11",
-        "to": "2/11"
-      },
-      "neutral": {
-        "from": "0/2",
-        "to": "0/2"
-      },
-      "candidate": {
-        "from": "A′",
-        "to": "A′"
-      },
-      "transition": {
-        "from": 0,
-        "to": 1
-      },
-      "health": {
-        "lost": [],
-        "recovered": [],
-        "stale": [],
-        "fresh": []
-      }
-    },
-    {
-      "key": "w4",
-      "label": "4주 전",
-      "from": "2026-10-31",
+      "from": "2026-11-28",
       "rules": [],
       "met": {
         "from": 2,
@@ -111,12 +29,87 @@
         "to": "0/2"
       },
       "candidate": {
-        "from": "A",
+        "from": "A′",
         "to": "A′"
       },
       "transition": {
-        "from": 0,
-        "to": 1
+        "from": 1,
+        "to": 0
+      },
+      "health": {
+        "lost": [],
+        "recovered": [],
+        "stale": [],
+        "fresh": []
+      }
+    },
+    {
+      "key": "w1",
+      "label": "1주 전",
+      "from": "2026-11-24",
+      "rules": [
+        {
+          "key": "reserves_multiplier",
+          "title": "지준과 통화승수",
+          "from": "not_met",
+          "to": "met"
+        }
+      ],
+      "met": {
+        "from": 1,
+        "to": 2,
+        "total_from": 13,
+        "total_to": 13
+      },
+      "core": {
+        "from": "1/11",
+        "to": "2/11"
+      },
+      "neutral": {
+        "from": "0/2",
+        "to": "0/2"
+      },
+      "candidate": {
+        "from": "A′",
+        "to": "A′"
+      },
+      "transition": {
+        "from": 1,
+        "to": 0
+      },
+      "health": {
+        "lost": [],
+        "recovered": [],
+        "stale": [],
+        "fresh": []
+      }
+    },
+    {
+      "key": "w4",
+      "label": "4주 전",
+      "from": "2026-11-03",
+      "rules": [],
+      "met": {
+        "from": 2,
+        "to": 2,
+        "total_from": 13,
+        "total_to": 13
+      },
+      "core": {
+        "from": "2/11",
+        "to": "2/11"
+      },
+      "neutral": {
+        "from": "0/2",
+        "to": "0/2"
+      },
+      "candidate": {
+        "from": "판정불가",
+        "to": "A′"
+      },
+      "transition": {
+        "from": 2,
+        "to": 0
       },
       "health": {
         "lost": [],
@@ -126,7 +119,7 @@
       }
     }
   ],
-  "recent_from": "2026-10-30",
+  "recent_from": "2026-11-02",
   "recent": [
     {
       "date": "2026-11-28",
@@ -141,13 +134,6 @@
       "title": "지준과 통화승수",
       "from": "met",
       "to": "not_met"
-    },
-    {
-      "date": "2026-10-30",
-      "key": "reserves_multiplier",
-      "title": "지준과 통화승수",
-      "from": "not_met",
-      "to": "met"
     }
   ]
 }
