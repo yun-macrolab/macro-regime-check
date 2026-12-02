@@ -28,10 +28,10 @@ function slice(start,end){
  return HTML.slice(i,j);
 }
 const SRC=[slice('function el(tag, attrs','const SVG_NS'),slice('function chartFigure(','const GROUPS = ['),
- 'var available = {};',slice('function renderKtb(k)','function renderPublic')].join('\n');
+ 'var available = {};',slice('function renderKtb(','function renderPublic')].join('\n');
 const SUPPLY=fs.readFileSync(path.join(__dirname,'../site/supply.js'),'utf8');
 const NOW=Date.parse('2026-11-10T03:00:00Z');                   // 한국 12:00
-const KTB_IDS=['ktb-head','ktb-table','ktb-spreads','ktb-charts','ktb-notices'];
+const KTB_IDS=['ktb-head','ktb-table','ktb-spreads','ktb-official','ktb-charts','ktb-notices'];
 
 function load(opts={}){
  const ids=Object.fromEntries(KTB_IDS.map(k=>[k,new El('#'+k)]));
@@ -81,6 +81,17 @@ function ktb(extra={}){
    {key:'ktb_spreads',title:'국고채 장단기 금리차',unit:'bp',years:3,zero:true,threshold:null,note:null,source_note:'s',notices:[],
     lines:[{key:'s103',label:'10년−3년',role:'series',series:[],derived:false,points:[['2026-11-06',21.5],['2026-11-09',24.0]]}]}]},extra);
 }
+
+// 한국 시장 화면의 자료(data/korea.json) 중 renderKtb가 읽는 부분 — 국고채 3·10년 최종호가 카드의 날짜별 값. 숫자는 지어낸 것이다.
+// 채널 글(아침)의 값은 직전 영업일 금리라, 최종호가도 글 날짜 앞의 마지막 값을 써야 같은 날끼리 놓인다(글 날짜 당일 값 3.70·3.90은 쓰면 안 된다)
+function korea(m={}){
+ const card=(key,points)=>({key,title:'t',unit:'%',points:m[key]!==undefined?m[key]:points});
+ return {schema:1,cards:[card('cd91',[['2026-11-06',2.9]]),
+  card('kr3',[['2026-11-05',3.6],['2026-11-06',3.62],['2026-11-09',3.7]]),
+  card('kr10',[['2026-11-05',3.85],['2026-11-06',3.861],['2026-11-09',3.9]])]};
+}
+const OFFICIAL_SRC='최종호가: 금융투자협회 최종호가수익률(한국은행 금융·경제 스냅샷) · ';
+const OFFICIAL_TAIL=' 관측(글 날짜 전 마지막 값) — 민평(민간 채권평가사 세 곳 평균)과 산출 방식이 달라 값이 다를 수 있습니다';
 
 test('supply: both sides draw name, date, line, extra, chart and notices as text only',()=>{
  const t=load(), panel=t.supplyPanel(supply());
@@ -285,6 +296,40 @@ test('ktb: chart values use the table decimals — yields three, spreads one',()
  assert.deepEqual([3.855,3.615,3.972,4].map(y.format),['3.855%','3.615%','3.972%','4.000%']);
  assert.deepEqual([24,11.7,-0.04,0.04,-3.25].map(s.format),['24.0bp','11.7bp','0.0bp','0.0bp','-3.3bp']);
  assert.equal(o.format,undefined);                                                       // 다른 단위는 기본 꼴
+});
+
+test('ktb: official closing yields from korea.json sit beside the channel yields',()=>{
+ const t=load();
+ t.renderKtb(ktb(),korea());
+ assert.deepEqual(walk(t.ids['ktb-table'],n=>n.tag==='tr').map(r=>r.kids.map(k=>k.textContent)),
+  [['만기','금리','전일 대비','최종호가'],['3년','3.615%','-4.5bp','3.620%'],['10년','3.855%','+2.0bp','3.861%'],['30년','3.972%','0.0bp','—']]);
+ assert.equal(t.ids['ktb-official'].textContent,OFFICIAL_SRC+'3년·10년 2026-11-06'+OFFICIAL_TAIL);
+ assert.ok(texts(t.ids['ktb-official']).every(x=>typeof x==='string'));
+});
+
+test('ktb: without a valid official value before the post date the table keeps three columns and no official line',()=>{
+ for(const kr of [undefined,null,{},{cards:'x'},{cards:[null,7]},korea({kr3:'x',kr10:[]}),
+                  korea({kr3:[['2026-11-6',3.6],null],kr10:[['2026-11-06','3.8'],['2026-02-31x',3.8]]}),
+                  korea({kr3:[['2026-11-06',NaN]],kr10:[['2026-11-06',Infinity],[7,3.8]]}),
+                  korea({kr3:[['2026-11-09',3.7]],kr10:[['2026-11-10',3.9]]})]){                // 글 날짜 당일·이후 값뿐
+  const t=load();
+  t.renderKtb(ktb(),kr);
+  assert.deepEqual(walk(t.ids['ktb-table'],n=>n.tag==='tr')[0].kids.map(k=>k.textContent),['만기','금리','전일 대비'],JSON.stringify(kr));
+  assert.equal(t.ids['ktb-official'].textContent,'',JSON.stringify(kr));
+ }
+});
+
+test('ktb: one valid official tenor fills only its row, and different dates are named per tenor',()=>{
+ const one=load();
+ one.renderKtb(ktb(),korea({kr3:[['2026-11-06',null]]}));
+ assert.deepEqual(walk(one.ids['ktb-table'],n=>n.tag==='tr').slice(1).map(r=>r.kids[3].textContent),['—','3.861%','—']);
+ assert.equal(one.ids['ktb-official'].textContent,OFFICIAL_SRC+'10년 2026-11-06'+OFFICIAL_TAIL);
+ const two=load();
+ two.renderKtb(ktb(),korea({kr10:[['2026-11-05',3.85],['2026-11-09',3.9]]}));          // 10년은 11-06 값이 빠진 날
+ assert.equal(two.ids['ktb-official'].textContent,OFFICIAL_SRC+'3년 2026-11-06 · 10년 2026-11-05'+OFFICIAL_TAIL);
+ const order=load();                                                                       // 날짜 순서가 섞여 있어도 마지막 날을 고른다
+ order.renderKtb(ktb(),korea({kr3:[['2026-11-06',3.62],['2026-11-09',3.7],['2026-11-05',3.6]]}));
+ assert.equal(walk(order.ids['ktb-table'],n=>n.tag==='tr')[1].kids[3].textContent,'3.620%');
 });
 
 test('real charts.js: KTB end labels and read-out match the table; a supply point ending in .477 matches its line',()=>{

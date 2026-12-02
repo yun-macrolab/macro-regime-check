@@ -134,6 +134,7 @@
     <div class="panel">
       <table id="ktb-table" class="ktb" aria-label="국고채 만기별 금리"></table>
       <p id="ktb-spreads" class="ch-note muted"></p>
+      <p id="ktb-official" class="ch-note muted"></p>
     </div>
     <div id="ktb-charts"></div>
     <div id="ktb-notices" class="notices"></div>
@@ -1208,7 +1209,9 @@ function renderOverview(charts, publicDate) {
 
 // 참고 절 — 한국 국고채 금리(data/ktb.json ← scripts/ktb_fetch.py). 공개 통계가 아니고 규칙 판정과 무관하다.
 // 자료가 없거나, 날짜 형식이 어긋났거나, 고지가 한 줄도 없으면 절 전체를 숨긴 채 둔다(숫자만 고지 없이 나가지 않게)
-function renderKtb(k) {
+// 최종호가 병기(2026-12-02) — 한국 시장 화면이 받는 data/korea.json의 국고채 3·10년 최종호가 카드를 같은 표에 나란히 둔다.
+// 그 카드가 없거나 값·날짜가 어긋나면 열을 두지 않아 표는 전과 같다(민평 쪽 표시는 korea.json과 상관없다)
+function renderKtb(k, korea) {
   const latest = k && typeof k === "object" && k.latest && typeof k.latest === "object" ? k.latest : null;
   const rows = (latest && Array.isArray(latest.rows) ? latest.rows : [])
     .filter(r => r && typeof r.tenor === "string" && Number.isFinite(r.yield));
@@ -1226,11 +1229,29 @@ function renderKtb(k) {
   document.getElementById("ktb-head").replaceChildren(
     `${latest.date} 아침 글 기준 · `, post,
     days > 7 ? " · 최근 글을 받지 못했다 — 아래는 마지막으로 읽은 값이다" : "");
+  const isDay = d => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d + "T00:00:00+09:00"));
+  const cards = korea && typeof korea === "object" && Array.isArray(korea.cards) ? korea.cards : [];
+  // 채널 글(아침)의 값은 직전 영업일 금리 — 최종호가도 글 날짜 앞의 마지막 값을 골라 같은 날끼리 놓는다(당일 값을 붙이면 하루가 어긋난다)
+  const official = {};
+  for (const [key, tenor] of [["kr3", "3년"], ["kr10", "10년"]]) {
+    const card = cards.find(c => c && typeof c === "object" && c.key === key);
+    const last = (card && Array.isArray(card.points) ? card.points : [])
+      .filter(p => Array.isArray(p) && isDay(p[0]) && Number.isFinite(p[1]) && p[0] < latest.date)
+      .reduce((a, p) => (!a || p[0] > a[0] ? p : a), null);
+    if (last) official[tenor] = { date: last[0], value: last[1] };
+  }
+  const offTenors = Object.keys(official);
   document.getElementById("ktb-table").replaceChildren(
     el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "만기"), el("th", { scope: "col" }, "금리"),
-      el("th", { scope: "col" }, "전일 대비"))),
+      el("th", { scope: "col" }, "전일 대비"), offTenors.length ? el("th", { scope: "col" }, "최종호가") : null)),
     el("tbody", {}, ...rows.map(r => el("tr", {}, el("th", { scope: "row" }, r.tenor), el("td", {}, r.yield.toFixed(3) + "%"),
-      el("td", {}, Number.isFinite(r.change_bp) ? bp(r.change_bp) : "—")))));
+      el("td", {}, Number.isFinite(r.change_bp) ? bp(r.change_bp) : "—"),
+      offTenors.length ? el("td", {}, official[r.tenor] ? official[r.tenor].value.toFixed(3) + "%" : "—") : null))));
+  const offDays = [...new Set(offTenors.map(t => official[t].date))];
+  const when = offDays.length === 1 ? `${offTenors.join("·")} ${offDays[0]}` : offTenors.map(t => `${t} ${official[t].date}`).join(" · ");
+  document.getElementById("ktb-official").textContent = offTenors.length
+    ? `최종호가: 금융투자협회 최종호가수익률(한국은행 금융·경제 스냅샷) · ${when} 관측(글 날짜 전 마지막 값) — 민평(민간 채권평가사 세 곳 평균)과 산출 방식이 달라 값이 다를 수 있습니다`
+    : "";
   const spreads = (Array.isArray(latest.spreads) ? latest.spreads : [])
     .filter(s => s && typeof s.label === "string" && Number.isFinite(s.bp));
   document.getElementById("ktb-spreads").textContent = spreads.length
@@ -1355,7 +1376,7 @@ try { window.Glossary?.render(document.getElementById("glossary-list")); } catch
   try { if (charts) renderOverview(charts, isObj(pub) ? pub.value.date : null); }
   catch (e) { available.overview = false; /* 큰 그래프만 뺀다 */ }
   if (kt.status === "fulfilled") {
-    try { renderKtb(kt.value); } catch (e) { /* 참고 절이 깨져도 규칙 점검 화면은 그대로 */ }
+    try { renderKtb(kt.value, isObj(kr) ? kr.value : null); } catch (e) { /* 참고 절이 깨져도 규칙 점검 화면은 그대로 */ }
   }
   try { if (isObj(ai) && window.AiInvest) available.ai = window.AiInvest.render(ai.value); }
   catch (e) { available.ai = false; /* 참고 묶음이 깨져도 규칙 점검 화면은 그대로 */ }
