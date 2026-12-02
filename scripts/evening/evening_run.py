@@ -247,7 +247,10 @@ def gather(status, sources, previous=None):
 
 
 def why(a):
-    st = S.validate_status(S.read_json(a.status))
+    try:
+        st = S.validate_status(S.read_json(a.status))
+    except (OSError, ValueError, TypeError, KeyError):
+        st = None                                        # 수집을 건너뛴 날 — 상태 파일이 없다. alert는 collect의 reason 하나로
     src = S.validate_sources(S.read_json(os.path.join(a.data, "sources.json")))
     prev = None
     if a.previous:
@@ -255,7 +258,11 @@ def why(a):
             prev = S.validate_status(S.read_json(a.previous))
         except (OSError, ValueError, TypeError, KeyError):
             prev = None                                  # 견줄 것이 없다 — 문턱 규칙만으로
-    reasons, changed, stale, mail = gather(st, src, prev)
+    if st is None:
+        print("::notice::상태 파일 없음 — 사유 없이 끝남")
+        reasons, changed, stale, mail = [], [], [], []
+    else:
+        reasons, changed, stale, mail = gather(st, src, prev)
     facts = {"reasons": reasons, "changed": changed, "stale": stale, "mail": mail}
     print("[evening_run] why " + " ".join(f"{k}={len(v)}" for k, v in facts.items()))
     if a.github_output:

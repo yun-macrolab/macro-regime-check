@@ -584,15 +584,19 @@ class WhyTest(unittest.TestCase):
         code, out, _ = self.why()
         self.assertEqual((code, out["mail"], out["stale"]), (0, "", ""))
 
-    def test_missing_or_broken_status_writes_nothing(self):
+    def test_missing_or_broken_status_ends_with_empty_outputs(self):
+        """수집을 건너뛴 날 — 상태 파일이 없거나 못 읽으면 오류 없이 넷 다 빈 채로 끝난다(alert는 collect의 reason 하나로)."""
+        empty = {"reasons": "", "changed": "", "stale": "", "mail": ""}
+        notice = "::notice::상태 파일 없음 — 사유 없이 끝남\n"
         code, out, text = self.why()                                             # 상태 파일 없음
-        self.assertEqual((code, out), (1, {}))
-        self.assertEqual(text, "[evening_run] 실패: FileNotFoundError\n")
+        self.assertEqual((code, out), (0, empty))
+        self.assertEqual(text, notice + "[evening_run] why reasons=0 changed=0 stale=0 mail=0\n")
         os.makedirs(self.out, exist_ok=True)
         with open(os.path.join(self.out, "digest_status.json"), "w", encoding="utf-8") as f:
             f.write("{broken")
         code, out, text = self.why()
-        self.assertEqual((code, out, text), (1, {}, "[evening_run] 실패: ValueError\n"))
+        self.assertEqual((code, out), (0, empty))
+        self.assertEqual(text, notice + "[evening_run] why reasons=0 changed=0 stale=0 mail=0\n")
 
 
 class PublishTest(unittest.TestCase):
