@@ -71,6 +71,14 @@ class FeedError(ValueError):
     """Fixed public reason codes; never publish remote exception text."""
 
 
+def describe(exc):
+    """로그용 예외 설명 — HTTP 상태 코드·사유, 접속 오류 사유. 한 줄·80자까지만(응답 본문은 싣지 않는다)."""
+    if isinstance(exc, urllib.error.HTTPError): text = f"HTTPError {exc.code} {exc.reason}"
+    elif isinstance(exc, urllib.error.URLError): text = f"URLError {exc.reason}"
+    else: return type(exc).__name__
+    return " ".join(text.split())[:80]
+
+
 class PublicFetcher:
     """One retry for transient failures; budgets leave time to publish failure status.
     전체 180초 + 마지막 요청(10초 안) + 쓰기 — Actions 단계 4분 안. 묶음당 45초, 국고채 발행계획·매입/교환은 각 60초(KTB_FEED),
@@ -90,9 +98,15 @@ class PublicFetcher:
         if remaining <= 0: raise FeedError("timeout")
         return remaining
 
-    def __call__(self, url, data=None):
+    def flow(self, url, data):
+        """외국인 순매수(KRX) 요청 — 최대 3번(2초→4초 간격), 5xx·429·접속 오류만 다시 한다. 403·404 등 4xx는 바로 실패.
+        머리글은 urllib 기본 그대로 — 식별 UA를 달면 KRX가 403을 낸다(2026-12-03 실측)."""
+        return self(url, data, attempts=3, delay=2,
+                    retry=lambda code: code == 429 or 500 <= code <= 599)
+
+    def __call__(self, url, data=None, attempts=2, delay=1, retry=lambda code: code in (408, 429, 500, 502, 503, 504)):
         body = urllib.parse.urlencode(data).encode() if data is not None else None
-        for attempt in range(2):
+        for attempt in range(attempts):
             try:
                 with self.opener(url, data=body, timeout=min(10, self.remaining())) as response:
                     chunks, size = [], 0
@@ -105,13 +119,13 @@ class PublicFetcher:
                         if size > LIMIT: raise ValueError("oversized response")
                 return b"".join(chunks)
             except urllib.error.HTTPError as exc:
-                if exc.code not in (408, 429, 500, 502, 503, 504): raise
+                if not retry(exc.code): raise
                 exc.close()
-                if attempt: raise
+                if attempt == attempts - 1: raise
             except (urllib.error.URLError, TimeoutError, ConnectionError):
-                if attempt: raise
+                if attempt == attempts - 1: raise
             if self.remaining() <= 1: raise FeedError("timeout")
-            self.sleep(1)
+            self.sleep(delay * 2 ** attempt)
 
 
 def xlsx_rows(raw):
@@ -472,11 +486,11 @@ def build(old, now, fetch=None):
         except Exception as e:
             reason = str(e) if isinstance(e, FeedError) else "unavailable"
             feeds[name] = {"ok": False, "reason": reason, "checked_at": stamp, "last_success": prev.get("last_success"), "data": prev.get("data")}
-            print(f"[korea_market] {name}: {type(e).__name__}")
+            print(f"[korea_market] {name}: {describe(e)}")
     for name, (chart_id, specs) in CHARTS.items():
         run(name, lambda chart_id=chart_id, specs=specs: parse_bok(fetch(BOK+f"/api/chart/exportChart?chart_id={chart_id}"), specs, today))
     for key, code in (("foreign3", "KRDRVFUBM3"), ("foreign10", "KRDRVFUBMA")):
-        run(key, lambda code=code: parse_flows(fetch(FLOW_URL, {
+        run(key, lambda code=code: parse_flows(getattr(fetch, "flow", fetch)(FLOW_URL, {
             "fr_work_dt": (today-dt.timedelta(days=100)).strftime("%Y%m%d"), "to_work_dt": today.strftime("%Y%m%d"),
             "isu_cd": code, "date_sch_type": "dd", "prt_check": "SUN", "prt_type": "VL", "spread_tp": "1"}), today))
     run("calendar", lambda: parse_calendar(fetch(KTB+"/mnbyIsuCldr.do"), today))

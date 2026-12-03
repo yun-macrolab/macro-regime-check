@@ -26,6 +26,52 @@ class NetworkTests(unittest.TestCase):
         self.assertEqual(fetch('url',{'q':'x'}),b'good');self.assertEqual(len(calls),2)
         self.assertEqual(calls[0]['data'],calls[1]['data']);self.assertEqual(sleeps,[1])
 
+    def test_flow_retries_503_then_succeeds_with_ua(self):
+        calls=[]
+        def opener(url, **kwargs):
+            calls.append(kwargs)
+            if len(calls)<3: raise urllib.error.HTTPError('https://example.invalid',503,'temporary',{},None)
+            return io.BytesIO(b'good')
+        sleeps=[];fetch=k.PublicFetcher(opener=opener,sleep=sleeps.append)
+        self.assertEqual(fetch.flow('https://example.invalid/t',{'q':'x'}),b'good')
+        self.assertEqual((len(calls),sleeps),(3,[2,4]))                       # 최대 3번, 2초→4초 — 추가 지연 6초
+        self.assertEqual(calls[0]['data'],b'q=x')
+
+    def test_flow_sends_no_custom_headers(self):
+        # 식별 UA를 달면 KRX가 403을 낸다(2026-12-03) — 기본 urlopen에 주소 글자·본문만 넘기고 Request·머리글을 만들지 않는다
+        seen=[]
+        def opener(url, **kwargs):
+            seen.append((url,sorted(kwargs)));return io.BytesIO(b'ok')
+        k.PublicFetcher(opener=opener).flow('https://example.invalid/t',{'q':'x'})
+        self.assertEqual(seen,[('https://example.invalid/t',['data','timeout'])])
+        self.assertNotIn('User-Agent',Path(k.__file__).read_text(encoding='utf-8').split('def flow')[1].split('def xlsx_rows')[0])
+
+    def test_flow_gives_up_after_three_tries(self):
+        calls=[]
+        def opener(url, **kwargs):
+            calls.append(1);raise urllib.error.URLError('down')
+        sleeps=[]
+        with self.assertRaises(urllib.error.URLError): k.PublicFetcher(opener=opener,sleep=sleeps.append).flow('https://example.invalid/t',{})
+        self.assertEqual((len(calls),sleeps),(3,[2,4]))
+
+    def test_flow_403_fails_at_once_and_log_has_the_code(self):
+        calls=[]
+        def opener(url, **kwargs):
+            calls.append(1);raise urllib.error.HTTPError(k.FLOW_URL,403,'Forbidden',{},None)
+        sleeps=[];fetch=k.PublicFetcher(opener=opener,sleep=sleeps.append)
+        with patch('builtins.print') as out: result=k.build({},NOW,fetch)
+        lines=[c.args[0] for c in out.call_args_list]
+        self.assertIn('[korea_market] foreign3: HTTPError 403 Forbidden',lines)
+        self.assertIn('[korea_market] foreign10: HTTPError 403 Forbidden',lines)
+        self.assertEqual(sleeps.count(2),0)                                      # 403은 다시 하지 않는다 — 요청마다 한 번
+        for key in ('foreign3','foreign10'):
+            self.assertEqual((result['feeds'][key]['ok'],result['feeds'][key]['reason'],result['feeds'][key]['data']),(False,'unavailable',None))
+
+    def test_log_describes_network_errors_without_body(self):
+        self.assertEqual(k.describe(urllib.error.URLError('timed out')),'URLError timed out')
+        self.assertEqual(k.describe(urllib.error.HTTPError('u',503,'Service\nUnavailable',{},None)),'HTTPError 503 Service Unavailable')
+        self.assertEqual(k.describe(OSError('private upstream details')),'OSError')
+
     def test_nontransient_does_not_retry(self):
         calls=[]
         def opener(*args, **kwargs):
