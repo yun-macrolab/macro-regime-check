@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-02T17:33:33+00:00",
+  "generated_at": "2026-12-03T21:38:03+00:00",
   "notice": "운영자가 공개 기록(macro-notes-automation 저장소의 records/)에 올린 주간 판정을 옮겨, 정해 둔 방법(판단 연표 약속)으로 그 뒤의 미 금리 변화와 나란히 적은 측정 기록이다. 예측이 아니고 투자 판단이나 권유가 아니다.",
   "label": "운영자 주간 판정(공개 기록에서 옮김) — 투자 판단·권유 아님 · 측정 기록",
   "lp_label": "운영자 판단 격자의 칸 이름(운영자 메모) — 예측 아님 · 예측력 검증 안 됨",
@@ -9,7 +9,7 @@
     "path": "records/",
     "site": "https://yun-macrolab.github.io/macro-notes-automation/",
     "newest_commit": "3eeaf7c7f97b773338ceb384b623ae658f2f6818",
-    "checked_at": "2026-12-02T17:33:33+00:00",
+    "checked_at": "2026-12-03T21:38:03+00:00",
     "via": "api",
     "skipped_versions": 0,
     "rewritten_at": null
@@ -86,14 +86,14 @@
     ]
   },
   "charts": {
-    "date": "2026-12-02",
+    "date": "2026-12-03",
     "window": {
       "from": "2021-12-03",
-      "to": "2026-11-30"
+      "to": "2026-12-02"
     },
     "last": {
-      "dgs10": "2026-11-30",
-      "t10y2y": "2026-11-30"
+      "dgs10": "2026-12-02",
+      "t10y2y": "2026-12-02"
     },
     "baseline": {
       "1": {
@@ -153,7 +153,7 @@
       "changed_after": null,
       "removed": null,
       "site": {
-        "snapshot": "2026-12-02",
+        "snapshot": "2026-12-03",
         "core": "2/11",
         "met": "2/13",
         "candidate": "A′"
@@ -240,14 +240,14 @@
         "1": {
           "dur": {
             "state": "pending",
-            "start": "2026-11-30",
+            "start": "2026-12-02",
             "end": null,
             "change_bp": null,
             "demeaned_bp": null
           },
           "cur": {
             "state": "pending",
-            "start": "2026-11-30",
+            "start": "2026-12-02",
             "end": null,
             "change_bp": null,
             "demeaned_bp": null
@@ -256,14 +256,14 @@
         "4": {
           "dur": {
             "state": "pending",
-            "start": "2026-11-30",
+            "start": "2026-12-02",
             "end": null,
             "change_bp": null,
             "demeaned_bp": null
           },
           "cur": {
             "state": "pending",
-            "start": "2026-11-30",
+            "start": "2026-12-02",
             "end": null,
             "change_bp": null,
             "demeaned_bp": null
@@ -870,13 +870,13 @@
     {
       "series": "DGS10",
       "url": "https://fred.stlouisfed.org/series/DGS10",
-      "citation": "Board of Governors of the Federal Reserve System (US), Market Yield on U.S. Treasury Securities at 10-Year Constant Maturity, Quoted on an Investment Basis [DGS10], retrieved from FRED, Federal Reserve Bank of St. Louis; https://fred.stlouisfed.org/series/DGS10, December 2, 2026.",
+      "citation": "Board of Governors of the Federal Reserve System (US), Market Yield on U.S. Treasury Securities at 10-Year Constant Maturity, Quoted on an Investment Basis [DGS10], retrieved from FRED, Federal Reserve Bank of St. Louis; https://fred.stlouisfed.org/series/DGS10, December 3, 2026.",
       "citation_required": false
     },
     {
       "series": "T10Y2Y",
       "url": "https://fred.stlouisfed.org/series/T10Y2Y",
-      "citation": "Federal Reserve Bank of St. Louis, 10-Year Treasury Constant Maturity Minus 2-Year Treasury Constant Maturity [T10Y2Y], retrieved from FRED, Federal Reserve Bank of St. Louis; https://fred.stlouisfed.org/series/T10Y2Y, December 2, 2026.",
+      "citation": "Federal Reserve Bank of St. Louis, 10-Year Treasury Constant Maturity Minus 2-Year Treasury Constant Maturity [T10Y2Y], retrieved from FRED, Federal Reserve Bank of St. Louis; https://fred.stlouisfed.org/series/T10Y2Y, December 3, 2026.",
       "citation_required": true
     }
   ],
