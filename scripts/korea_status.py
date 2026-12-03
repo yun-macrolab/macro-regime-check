@@ -1,4 +1,10 @@
-"""Record collector start/end separately so a timeout cannot leave an old green status."""
+"""Record collector start/end separately so a timeout cannot leave an old green status.
+
+잡 출력(GITHUB_OUTPUT): ok=true|false 와 state=<최종 상태>(running · success · partial · failure). daily.yml update 잡의 출력
+korea가 이 state를 받는다(2026-12-04). alert는 failure(이번 실행의 새 스냅샷이 아님 — 수집이 시간 초과로 끊기거나 죽었거나 스냅샷을
+바꾸지 못함 — 또는 12개 묶음이 모두 실패)만 그날 메일로 올리고, partial(일부 묶음만 실패)은 '한국 시장 갱신 종료 기록' 단계의
+경고 줄뿐이다. 오래가는 묶음 실패는 ref_health.py의 한국 시장 묶음 층이 문턱 첫 예약 · 월요일 요약으로 한 번씩 올린다.
+"""
 import argparse
 import datetime as dt
 import json
@@ -66,7 +72,7 @@ def main():
         result = update(args.out, args.state)
         if os.environ.get("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-                f.write("ok=" + str(result["ok"]).lower() + "\n")
+                f.write("ok=" + str(result["ok"]).lower() + "\n" + "state=" + result["state"] + "\n")
         print("[korea_status] " + result["state"])
         return 0
     except Exception as exc:

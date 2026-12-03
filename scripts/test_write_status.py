@@ -171,6 +171,26 @@ class StepLedgerTest(unittest.TestCase):
         self.assertEqual(run["event"], "?")
         self.assertIsNone(ws.update(self.out, "success", "success", now=NOW, env=ENV)["run"]["event"])
 
+    def test_a_run_the_pc_started_counts_as_scheduled(self):
+        # 2026-12-04 — PC가 건 실행(source=pc)은 예약 실행과 같은 알림 규칙: 슬롯과 지연을 적는다(event는 그대로)
+        pc = {**ENV, "GITHUB_EVENT_NAME": "workflow_dispatch", "MRC_SCHEDULED": "true", "MRC_RUN_STARTED": "2026-09-28T22:26:00+00:00"}
+        run = ws.update(self.out, "success", "success", now=NOW, env=pc)["run"]
+        self.assertEqual(run, {"event": "workflow_dispatch", "scheduled_for": "2026-09-28T22:17:00+00:00",
+                               "started_at": "2026-09-28T22:26:00+00:00", "delay_min": 9})
+        for env in ({**pc, "MRC_SCHEDULED": "false"}, {**pc, "MRC_SCHEDULED": ""}, {**pc, "GITHUB_EVENT_NAME": "push"}):
+            run = ws.update(self.out, "success", "success", now=NOW, env=env)["run"]
+            self.assertEqual((run["scheduled_for"], run["delay_min"]), (None, None), env)   # 운영자가 누른 실행 · push는 아니다
+
+    def test_outputs_say_late_from_eighteen_hours(self):
+        self.assertEqual(ws.LATE_MIN, 18 * 60)
+        st = ws.update(self.out, "success", "success", now=NOW, env=ENV)
+        self.assertEqual(ws.outputs(st), "ok=true\ndelay_min=\nlate=0\n")       # 지연을 모르면 늦지 않은 것으로
+        for minutes, late in ((1079, 0), (1080, 1), (1152, 1), (323, 0), (0, 0)):
+            st["run"]["delay_min"] = minutes
+            self.assertEqual(ws.outputs(st), f"ok=true\ndelay_min={minutes}\nlate={late}\n", minutes)
+        st = ws.update(self.out, "failure", "skipped", now=NOW, env=ENV)
+        self.assertTrue(ws.outputs(st).startswith("ok=false\n"))
+
     def test_the_slot_is_the_one_ref_health_uses(self):
         import ref_health
         self.assertIs(ws.slot_of, ref_health.slot_of)
@@ -259,6 +279,17 @@ class WriteStatusCliTest(unittest.TestCase):
         with open(summary, encoding="utf-8") as f:
             text = f.read()
         self.assertTrue(text.startswith("앞 단계\n### 상태 기록\n"))          # 덧붙인다(앞 단계의 요약을 지우지 않는다)
+
+    def test_cli_appends_the_job_outputs(self):
+        gh = os.path.join(self.tmp, "gh")
+        with open(gh, "w", encoding="utf-8") as f:
+            f.write("앞=1\n")
+        r = run_cli("write_status.py", "--out", self.out, "--fetch", "success", "--render", "success", "--github-output", gh)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(gh, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        self.assertEqual(lines[0], "앞=1")
+        self.assertEqual([x.split("=", 1)[0] for x in lines[1:]], ["ok", "delay_min", "late"])
 
     def test_cli_missing_out_dir_fails_one_line(self):
         r = run_cli("write_status.py", "--out", os.path.join(self.tmp, "nope"), "--fetch", "success",

@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
   Evening AI summary layer: run it now, or register / remove the weekday scheduled task.
+  Also the morning dispatch: start the morning edition from this PC, or register / remove its own task.
 
 .DESCRIPTION
   Register the copy of this script that lives INSIDE the publish-only folder - a clone or worktree of the
@@ -22,6 +23,20 @@
   date is a weekday, it is after 17:30 KST, that edition is not up yet, and the edition is not withdrawn.
   A missed run that starts late (next morning, Saturday) therefore never publishes an edition of its own.
   When nothing changed since the last run, no post is read and Claude is not called.
+
+  Morning edition (a SECOND, separate task - 2026-12-04). GitHub's own morning schedule (UTC Mon-Fri 22:17 = 07:17 here)
+  can start many hours late, while a run started by hand starts at once. So this PC starts it first:
+
+    Evening-Summary.ps1 -ScheduleMorning -RepoDir <folder> [-MorningAt 07:25]
+                                                                  register task MacroMorningDispatch (Tue-Sat, 5-minute limit)
+    Evening-Summary.ps1 -UnscheduleMorning                        remove that task only (the evening task is untouched)
+    Evening-Summary.ps1 -MorningDispatch -RepoDir <folder>        run now: scripts\morning_dispatch.py --repo-dir <folder>
+
+  morning_dispatch.py reads main's data/status.json with gh and starts daily.yml with source=pc only when the edition
+  of this slot is not there yet; the late GitHub run then skips itself. It adds one line per run to
+  %USERPROFILE%\.macro-notes\morning-dispatch.log (code, slot date and run number only). When it exits non-zero
+  a short note is left in %USERPROFILE%\.macro-notes\morning-dispatch-error.txt; it is removed on success.
+  Registering or removing it never changes the evening task above, and the evening task never runs it.
 
   The repository variable EVENING_ENABLED is read first. If it is not "true" nothing is started, read or
   asked (sentences that are already up are replaced by an empty layer). Taking the evening edition down
@@ -74,12 +89,18 @@ param(
     [string]$At = "17:45",
     [string]$Late = "23:30",
     [string]$Morning = "07:30",
-    [string]$TaskName = "MacroEveningSummary"
+    [string]$TaskName = "MacroEveningSummary",
+    [switch]$MorningDispatch,
+    [switch]$ScheduleMorning,
+    [switch]$UnscheduleMorning,
+    [string]$MorningAt = "07:25",
+    [string]$MorningTaskName = "MacroMorningDispatch"
 )
 
 $ErrorActionPreference = "Stop"
 $NotesDir = Join-Path $env:USERPROFILE ".macro-notes"
 $ErrorFile = Join-Path $NotesDir "evening-summary-error.txt"
+$MorningErrorFile = Join-Path $NotesDir "morning-dispatch-error.txt"
 
 function Resolve-Repo([string]$Dir) {
     if ([string]::IsNullOrWhiteSpace($Dir)) { throw "RepoDir is required" }
@@ -143,8 +164,89 @@ if ($Schedule) {
     exit 0
 }
 
+if ($UnscheduleMorning) {
+    # only the morning task - the evening task (and the people and valuation-house steps in it) keeps running
+    if (Get-ScheduledTask -TaskName $MorningTaskName -ErrorAction SilentlyContinue) {
+        Unregister-ScheduledTask -TaskName $MorningTaskName -Confirm:$false
+        Write-Output "removed task $MorningTaskName (the evening task $TaskName is untouched)"
+        Write-Output "note: GitHub's own morning schedule keeps running, only later; its delay mail may come again."
+    } else {
+        Write-Output "no task named $MorningTaskName"
+    }
+    exit 0
+}
+
+if ($ScheduleMorning) {
+    $repo = Resolve-Repo $RepoDir
+    $self = Join-Path $repo "scripts\evening\Evening-Summary.ps1"
+    if (-not (Test-Path -LiteralPath $self)) { throw "Evening-Summary.ps1 not found inside RepoDir" }
+    if (-not (Test-Path -LiteralPath (Join-Path $repo "scripts\morning_dispatch.py"))) { throw "RepoDir does not hold scripts\morning_dispatch.py" }
+    [void](Find-Python)
+    $culture = [System.Globalization.CultureInfo]::InvariantCulture
+    $whenDispatch = [datetime]::ParseExact($MorningAt, "HH:mm", $culture)
+    $argMorning = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -MorningDispatch -RepoDir "{1}"' -f $self, $repo
+    $actionMorning = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $argMorning
+    # Tue-Sat = the mornings after the US business days Mon-Fri (the GitHub schedule is UTC Mon-Fri 22:17 = 07:17 here)
+    $triggerMorning = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Tuesday,Wednesday,Thursday,Friday,Saturday -At $whenDispatch
+    $settingsMorning = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -MultipleInstances IgnoreNew
+    $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $principalMorning = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+    Register-ScheduledTask -TaskName $MorningTaskName -Action $actionMorning -Trigger $triggerMorning -Settings $settingsMorning -Principal $principalMorning -Force | Out-Null
+    Write-Output ("registered task {0}: Tue-Sat {1}, folder {2} (the evening task {3} is untouched)" -f $MorningTaskName, $MorningAt, $repo, $TaskName)
+    exit 0
+}
+
+if ($MorningDispatch) {
+    # The morning edition: start daily.yml (source=pc) when the edition of this slot is not on main yet.
+    # morning_dispatch.py writes its own one line to morning-dispatch.log; this script only passes its exit code on
+    # and leaves a short note in morning-dispatch-error.txt when it was not 0 (removed again on success).
+    $mcode = 1
+    try {
+        $repo = Resolve-Repo $RepoDir
+        $py = Find-Python
+        $md = Join-Path $repo "scripts\morning_dispatch.py"
+        if (-not (Test-Path -LiteralPath $md)) { throw "RepoDir does not hold scripts\morning_dispatch.py" }
+        New-Item -ItemType Directory -Force -Path $NotesDir | Out-Null
+        # Python 3.13 first on PATH, then the usual homes of gh and git
+        $extraMorning = @(
+            (Split-Path -Parent $py),
+            (Join-Path $env:ProgramFiles "GitHub CLI"),
+            (Join-Path $env:ProgramFiles "Git\cmd")
+        ) | Where-Object { Test-Path -LiteralPath $_ }
+        $env:PATH = (@($extraMorning) + @($env:PATH)) -join ";"
+        $mdArgs = @("-X", "utf8", ('"{0}"' -f $md), "--repo-dir", ('"{0}"' -f $repo))
+        $m = Start-Process -FilePath $py -ArgumentList $mdArgs -WindowStyle Hidden -Wait -PassThru
+        $mcode = $m.ExitCode
+    } catch {
+        $mcode = 1
+    }
+    if ($mcode -eq 0) {
+        Remove-Item -LiteralPath $MorningErrorFile -Force -ErrorAction SilentlyContinue
+    } else {
+        $stamp = Get-Date -Format "yyyy-MM-ddTHH:mm:ss"
+        $morningLines = @(
+            "morning dispatch: the morning run was not started by this PC",
+            "at=$stamp exit=$mcode",
+            "GitHub's own schedule still runs the morning edition, only later. Read the last line of morning-dispatch.log in this folder:",
+            "  code=have        (not an error) the edition of this slot is already on main; nothing was started",
+            "  code=dispatched  (not an error) daily.yml was started with source=pc; run= is its number (? = not found yet)",
+            "  code=gh          gh failed or was not found (login, network, rights): gh auth status, then run -MorningDispatch once",
+            "  code=shape       main's data/status.json or the run list was not the expected JSON; nothing was started",
+            "  code=error       unexpected failure; kind= names it",
+            "  no new line      the script did not start (Python, RepoDir or scripts\morning_dispatch.py missing in the folder)"
+        )
+        try {
+            New-Item -ItemType Directory -Force -Path $NotesDir | Out-Null
+            Set-Content -LiteralPath $MorningErrorFile -Value $morningLines -Encoding ASCII
+        } catch {
+        }
+    }
+    exit $mcode
+}
+
 if (-not $Yes) {
     Write-Output "usage: Evening-Summary.ps1 -Yes -RepoDir <folder>  |  -Schedule -RepoDir <folder> [-At HH:mm]  |  -Unschedule"
+    Write-Output "       morning: -MorningDispatch -RepoDir <folder>  |  -ScheduleMorning -RepoDir <folder> [-MorningAt HH:mm]  |  -UnscheduleMorning"
     exit 64
 }
 

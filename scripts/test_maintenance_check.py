@@ -331,7 +331,7 @@ class WorkflowTest(unittest.TestCase):
         step = step[:step.index("\n      - name:")]
         self.assertIn("id: maint\n", step)
         self.assertRegex(step, r"continue-on-error: true\n\s+timeout-minutes: 1\n")
-        self.assertIn('python scripts/maintenance_check.py --event "$GITHUB_EVENT_NAME"', step)
+        self.assertIn('python scripts/maintenance_check.py --event "$MRC_ALERT_EVENT"', step)      # 예약 · PC 실행이면 schedule(잡 env — ci_gate의 scheduled)
         self.assertNotIn("${{", step[step.index("run:"):])
         self.assertLess(u.index("- name: 참고 카드 수신 상태 점검"), u.index("- name: 잡무 달력 점검"))
         self.assertLess(u.index("- name: 잡무 달력 점검"), u.index("- name: 공개 전 검사(새 산출물 포함)"))
@@ -341,11 +341,12 @@ class WorkflowTest(unittest.TestCase):
         for line in ("maint_alert: ${{ steps.maint.outputs.maint_alert }}", "maint_summary: ${{ steps.maint.outputs.maint_summary }}"):
             self.assertIn(line, self.update)
         cond = " ".join(self.alert[self.alert.index("if: >-"):self.alert.index("runs-on:")].split())
-        self.assertIn("(github.event_name == 'schedule' && needs.update.outputs.maint_alert == '1')", cond)
+        self.assertIn("(needs.update.outputs.scheduled == 'true' && needs.update.outputs.maint_alert == '1')", cond)
+        self.assertNotIn("github.event_name == 'schedule'", cond)                 # 예약 · PC 실행은 check의 scheduled 하나로 가른다
         self.assertNotIn("maint_alert == '1' ||", cond)
         for env in ("MAINT_ALERT: ${{ needs.update.outputs.maint_alert }}", "MAINT_SUMMARY: ${{ needs.update.outputs.maint_summary }}"):
             self.assertIn(env, self.alert)
-        self.assertRegex(self.alert, r'if \[ "\$EVENT" = "schedule" \] && \[ "\$MAINT_ALERT" = "1" \]; then\n\s+echo "::error::잡무 달력')
+        self.assertRegex(self.alert, r'if \[ "\$SCHEDULED" = "true" \] && \[ "\$MAINT_ALERT" = "1" \]; then\n\s+echo "::error::잡무 달력')
 
     def test_readme_counts_and_command(self):
         with open(os.path.join(REPO, "README.md"), encoding="utf-8") as f:

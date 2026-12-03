@@ -240,6 +240,22 @@ class RunStatusTests(unittest.TestCase):
     def test_skipped_or_cancelled_is_failure(self):
         for state in ['skipped','cancelled']:
             self.update('started');self.assertEqual(self.update(state)['state'],'failure')
+    def test_main_hands_the_state_to_the_workflow(self):
+        # daily.yml update의 출력 korea = 이 state(2026-12-04) — failure만 그날 메일, partial은 종료 기록 단계의 경고 줄
+        gh=self.out/'gh'
+        def main(state):
+            with patch('sys.argv',['korea_status.py','--out',str(self.out),'--state',state]),\
+                 patch.dict('os.environ',{'GITHUB_OUTPUT':str(gh)}),patch('builtins.print'):
+                self.assertEqual(status.main(),0)
+            return gh.read_text(encoding='utf-8').splitlines()[-2:]
+        self.assertEqual(main('started'),['ok=false','state=running'])
+        self.assertEqual(main('failure'),['ok=false','state=failure'])                 # 옛 스냅샷 — 수집이 끝나지 않은 것과 같다
+        main('started');self.snapshot['checked_at']=dt.datetime.now(k.UTC).replace(microsecond=0).isoformat()
+        self.snapshot['feeds']['foreign3']['ok']=False;self.write()
+        self.assertEqual(main('failure'),['ok=false','state=partial'])
+        main('started');self.snapshot['checked_at']=dt.datetime.now(k.UTC).replace(microsecond=0).isoformat()
+        self.snapshot['feeds']['foreign3']['ok']=True;self.write()
+        self.assertEqual(main('success'),['ok=true','state=success'])
 
 
 if __name__=='__main__': unittest.main()

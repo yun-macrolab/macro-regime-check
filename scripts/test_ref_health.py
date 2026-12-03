@@ -127,7 +127,7 @@ class ThresholdTest(Case):
 
 class ConfigTest(Case):
     def test_secret_missing_is_raised_on_its_first_day_only(self):
-        self.assertEqual(H.CONFIG, {"sec": ("no_ua", "leak")})
+        self.assertEqual(H.CONFIG, {"sec": ("no_ua", "leak"), "korea": ("unreadable_notices", "regressed", "empty_or_duplicate")})
         for days, want in ((0, "1"), (1, "0"), (3, "0")):
             self.card("sec", {"funding": item(ago(days), "연락처 미설정(SEC_USER_AGENT)")})
             out, _, _ = self.run_main()
@@ -138,8 +138,10 @@ class ConfigTest(Case):
 
     def test_config_codes_are_real_reason_codes(self):
         import sec_fetch
+        with open(os.path.join(HERE, "korea_market.py"), encoding="utf-8") as f:
+            korea = set(re.findall(r'FeedError[(]"([a-z_]+)"[)]', f.read()))           # 한국 시장 묶음의 사유 코드(korea_market)
         for card, codes in H.CONFIG.items():
-            self.assertLessEqual(set(codes), set(sec_fetch.REASONS) if card == "sec" else set(), card)
+            self.assertLessEqual(set(codes), {"sec": set(sec_fetch.REASONS), "korea": korea}.get(card, set()), card)
 
     def test_reason_codes_come_from_each_collector(self):
         for card in H.FREQ:
@@ -461,6 +463,101 @@ class LayerTest(Case):
         self.assertEqual(row["why"], ["limit", "monday"])
 
 
+class KoreaTest(Case):
+    """한국 시장 묶음(2026-12-04) — korea.json feeds의 reason · last_success. 나이는 실패한 예약 수, 문턱 3번 · 형식 사유는 첫 실패."""
+    def korea(self, **feeds):
+        doc = {"schema": 1, "checked_at": "2026-12-02T17:34:40+00:00", "feeds": {
+            "credit": {"ok": True, "checked_at": "x", "last_success": "2026-12-02T17:33:33+00:00", "data": SECRET_TEXT}, **feeds}}
+        with open(os.path.join(self.data, "korea.json"), "w", encoding="utf-8") as f:
+            json.dump(doc, f, ensure_ascii=False)
+
+    @staticmethod
+    def feed(reason, last="2026-11-26T23:30:00+00:00"):
+        return {"ok": False, "reason": reason, "checked_at": "x", "last_success": last, "data": SECRET_TEXT}
+
+    @staticmethod
+    def slots(start, n):
+        """start(날짜)부터 n개의 평일 예약 시각(UTC 22:17)과 그 몇 시간 뒤 실행."""
+        out, day = [], start
+        while len(out) < n:
+            if day.weekday() < 5:
+                out.append(datetime.datetime(day.year, day.month, day.day, 23, 40, tzinfo=datetime.timezone.utc))
+            day += datetime.timedelta(days=1)
+        return out
+
+    def test_network_failure_is_raised_once_on_the_third_failed_slot(self):
+        self.korea(foreign3=self.feed("unavailable"))                              # 11-26(목) 슬롯에서 마지막 성공
+        got = [(now.date().isoformat(), self.run_main(now=now)[0]["ref_summary"])
+               for now in self.slots(datetime.date(2026, 11, 27), 8)]
+        self.assertEqual(got, [("2026-11-27", ""), ("2026-11-30", ""),              # 금 · 월(아직 2번 — 월요일 요약도 문턱 전이면 없음)
+                               ("2026-12-01", "korea.foreign3:unavailable:5d"),    # 세 번째 실패
+                               ("2026-12-02", ""), ("2026-12-03", ""), ("2026-12-04", ""),
+                               ("2026-12-07", "korea.foreign3:unavailable:11d"),   # 그다음 월요일 요약
+                               ("2026-12-08", "")])
+
+    def test_a_weekend_does_not_count_as_failed_runs(self):
+        # 금요일에 성공하고 월요일에 처음 실패 — 달력 날수(3일)로는 첫 실패에 문턱이지만 예약은 한 번 실패했을 뿐이다
+        self.korea(foreign10=self.feed("timeout", "2026-11-27T23:10:00+00:00"))
+        got = {now.date().isoformat(): self.run_main(now=now)[0]["ref_alert"] for now in self.slots(datetime.date(2026, 11, 30), 4)}
+        self.assertEqual(got, {"2026-11-30": "0", "2026-12-01": "0", "2026-12-02": "1", "2026-12-03": "0"})
+
+    def test_late_runs_count_by_the_slot_of_the_last_success(self):
+        # 12-01 슬롯이 23시간 늦게(12-02 17:30) 성공 — 기준은 12-01 슬롯. 12-02 슬롯이 다음 날 늦게 돌아도 첫 실패 하나
+        self.korea(foreign3=self.feed("unavailable", "2026-12-02T17:33:33+00:00"))
+        late = datetime.datetime(2026, 12, 3, 21, 0, tzinfo=datetime.timezone.utc)   # 12-02 슬롯의 늦은 실행
+        self.assertEqual(self.run_main(now=late)[0]["ref_alert"], "0")
+        third = datetime.datetime(2026, 12, 5, 3, 0, tzinfo=datetime.timezone.utc)   # 토요일 실행 = 12-04(금) 슬롯 = 세 번째
+        self.assertEqual(self.run_main(now=third)[0]["ref_summary"], "korea.foreign3:unavailable:3d")
+
+    def test_format_reasons_are_raised_on_the_first_failed_slot(self):
+        for code in H.KOREA_FORMAT:
+            with self.subTest(code=code):
+                self.korea(offerings=self.feed(code))
+                got = [self.run_main(now=now)[0]["ref_alert"] for now in self.slots(datetime.date(2026, 11, 27), 6)]
+                self.assertEqual(got, ["1", "1", "1", "0", "0", "0"])           # 첫 실패(금) · 월요일 요약 · 세 번째(화)
+                out, _, table = self.run_main(now=self.slots(datetime.date(2026, 11, 27), 1)[0])
+                self.assertEqual(out["ref_summary"], f"korea.offerings:{code}:1d")
+                self.assertIn(f"| korea | offerings | {code} | 1 | 3 | 설정 사유 첫날 |", table)
+
+    def test_reason_sets_cover_every_code_of_the_collector(self):
+        with open(os.path.join(HERE, "korea_market.py"), encoding="utf-8") as f:
+            src = f.read()
+        codes = set(re.findall(r'FeedError\("([a-z_]+)"\)', src)) | set(re.findall(r'else "([a-z_]+)"\n', src))
+        self.assertIn("unavailable", codes)                                        # FeedError가 아닌 예외의 코드(build)
+        self.assertEqual(set(H.KOREA_FORMAT) | set(H.KOREA_WAIT), codes)          # 새 코드는 어느 쪽인지 정하고 더한다
+        self.assertFalse(set(H.KOREA_FORMAT) & set(H.KOREA_WAIT))
+        self.assertEqual(H.CONFIG[H.KOREA], H.KOREA_FORMAT)
+
+    def test_healthy_never_succeeded_odd_and_missing(self):
+        self.korea(money={"ok": False, "reason": "timeout", "last_success": None},       # 한 번도 받지 못함 — 보지 않는다
+                   rates={"ok": False, "reason": "Bad Reason!", "last_success": "2026-11-20T00:00:00+00:00"},
+                   **{"x-y": self.feed("unavailable", "2026-11-20T00:00:00+00:00")},
+                   msb={"ok": False, "reason": "timeout", "last_success": "2026-11-20T00:00:00"})   # 시간대 없음 — 보지 않는다
+        out, text, table = self.run_main()
+        self.assertEqual(out["ref_summary"], "")                                   # 11-26(목) 슬롯 — 나이 4 · 문턱 첫날 아님
+        self.assertIn("| korea | rates | other | 6 | 3 | — |", table)
+        self.assertIn("| korea | ? | unavailable | 6 | 3 | — |", table)
+        self.assertNotIn("money", table)
+        self.assertNotIn("msb", table)
+        for bad in (SECRET_TEXT, "Bad Reason", "x-y", "korea.json"):
+            self.assertNotIn(bad, json.dumps(out, ensure_ascii=False) + text + table, bad)
+        os.remove(os.path.join(self.data, "korea.json"))
+        self.assertEqual(self.run_main()[0], {"ref_alert": "0", "ref_summary": ""})
+
+    def test_broken_file_warns_and_manual_runs_only_warn(self):
+        self.raw("korea.json", '{"schema": 1, "feeds": [1, 2]}')
+        out, text, table = self.run_main()
+        self.assertEqual(out["ref_alert"], "0")
+        self.assertIn("::warning::한국 시장 파일을 읽지 못함: korea", text)
+        self.assertIn("| korea | — | 파일을 읽지 못함 |", table)
+        self.korea(foreign3=self.feed("unavailable"))
+        third = self.slots(datetime.date(2026, 12, 1), 1)[0]
+        out, text, _ = self.run_main(now=third, event="workflow_dispatch")
+        self.assertEqual(out["ref_alert"], "1")                                   # 잡 출력은 같고, 메일은 alert가 예약 · PC 실행에서만
+        self.assertIn("::warning::한국 시장 묶음이 오래 받지 못함(수동 실행 — 메일 없음): korea.foreign3:unavailable:5d", text)
+        self.assertNotIn("::warning::", self.run_main(now=third)[1])
+
+
 class WorkflowTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -475,7 +572,7 @@ class WorkflowTest(unittest.TestCase):
         step = step[:step.index("\n      - name:")]
         self.assertIn("id: ref\n", step)
         self.assertRegex(step, r"continue-on-error: true\n\s+timeout-minutes: 1\n")
-        self.assertIn('python scripts/ref_health.py --event "$GITHUB_EVENT_NAME"', step)
+        self.assertIn('python scripts/ref_health.py --event "$MRC_ALERT_EVENT"', step)      # 예약 · PC 실행이면 schedule(잡 env — ci_gate의 scheduled)
         self.assertNotIn("${{", step[step.index("run:"):])
         self.assertLess(u.index("- name: 상태 기록"), u.index("- name: 참고 카드 수신 상태 점검"))
         self.assertLess(u.index("- name: 참고 카드 수신 상태 점검"), u.index("- name: 공개 전 검사(새 산출물 포함)"))
@@ -487,15 +584,16 @@ class WorkflowTest(unittest.TestCase):
             self.assertIn(line, self.update)
         cond = " ".join(self.alert[self.alert.index("if: >-"):self.alert.index("runs-on:")].split())
         self.assertIn("needs.update.outputs.realdata == 'failure'", cond)
-        self.assertIn("(github.event_name == 'schedule' && needs.update.outputs.ref_alert == '1')", cond)
+        self.assertIn("(needs.update.outputs.scheduled == 'true' && needs.update.outputs.ref_alert == '1')", cond)
+        self.assertNotIn("github.event_name == 'schedule'", cond)                 # 예약 · PC 실행은 check의 scheduled 하나로 가른다
         self.assertNotIn("ref_alert == '1' ||", cond)                           # 수동 실행의 ref_alert만으로는 메일이 없다
 
     def test_alert_raises_only_on_scheduled_runs(self):
         a = self.alert
-        for env in ("EVENT: ${{ github.event_name }}", "REF_ALERT: ${{ needs.update.outputs.ref_alert }}",
+        for env in ("SCHEDULED: ${{ needs.update.outputs.scheduled }}", "REF_ALERT: ${{ needs.update.outputs.ref_alert }}",
                     "REF_SUMMARY: ${{ needs.update.outputs.ref_summary }}", "REALDATA: ${{ needs.update.outputs.realdata }}"):
             self.assertIn(env, a)
-        self.assertRegex(a, r'if \[ "\$EVENT" = "schedule" \] && \[ "\$REF_ALERT" = "1" \]; then\n\s+echo "::error::참고 카드')
+        self.assertRegex(a, r'if \[ "\$SCHEDULED" = "true" \] && \[ "\$REF_ALERT" = "1" \]; then\n\s+echo "::error::참고 카드')
         self.assertRegex(a, r'if \[ "\$REALDATA" = "failure" \]; then\n\s+echo "::error::[^"]*테스트의 기대가 낡았는지 먼저 확인')
         self.assertRegex(a, r"exit 1\s*$")
 

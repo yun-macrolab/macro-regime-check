@@ -31,13 +31,28 @@ PC 층 나이 (2026-11-29 — PC에서만 도는 세 층은 멈춰도 공개 · 
   셋 다 파일이 없으면 보지 않는다(그 층을 내린 것). 꼴이 어긋나면 읽지 못한 파일로 표에만 남긴다. 판정 규칙(문턱 첫 예약 · 월요일 요약)은
   참고 카드와 같고, 출력도 같은 칸(ref_alert · ref_summary)에 <층>:<코드>:<일수>d 로 합친다(새 출력 칸 없음).
 
+한국 시장 묶음 (2026-12-04 — 외국인 순매수 3·10년이 11-28부터 KRX의 403으로 못 받는 동안, 묶음 하나의 실패가 예약마다 같은 메일을
+  냈다. 운영 원칙 '짧은 실패는 화면에만, 오래가는 실패는 한 번 + 월요일 요약'에 맞춰 이 점검으로 옮겼다 — daily.yml alert는 묶음 전체
+  실패(korea-status의 failure)만 그날 메일로 남긴다). data/korea.json의 feeds마다(ok가 true가 아닌 것만) reason과 last_success를 읽는다
+  (failed_since 칸이 없다 — korea_market.build가 실패한 묶음에 직전 last_success를 그대로 둔다).
+  나이는 실패한 예약의 수로 센다: 기준 = last_success가 속한 슬롯의 날짜, 슬롯 나이 = 그 뒤 이번 슬롯까지의 평일 수(1 = 처음 실패한
+  슬롯). 달력 날수로 세면 금요일에 성공하고 월요일에 처음 실패한 묶음이 첫 실패에 3일 문턱을 넘는다. 문턱 KOREA_LIMIT(3) = 세 번째로
+  실패한 예약에 한 번. 사유가 형식 종류(KOREA_FORMAT — 스스로 풀리지 않는다)면 CONFIG처럼 처음 실패한 슬롯에 바로 올린다.
+  KOREA_FORMAT은 korea_market의 FeedError 코드에서 골랐다: unreadable_notices(공고를 한 건도 못 읽음 — 양식) · regressed(과거 자료로
+  되돌아옴) · empty_or_duplicate(빈 자료 · 중복 행). 나머지 unavailable(접속 · HTTP 오류 — 다만 FeedError가 아닌 예외는 파싱 오류도
+  모두 이 코드라 여기서 형식과 가를 수 없다) · timeout · stale(출처가 새 값을 내지 않음) · calendar_month(달이 바뀐 날 일정표가 늦음)는
+  문턱 쪽이다. 꼴이 아닌 사유는 other(문턱 쪽). last_success가 없는 묶음(한 번도 받지 못함)은 보지 않는다(화면이 '자료 없음').
+  토큰은 korea.<묶음>:<사유>:<일수>d — 일수는 다른 칸과 같이 실행 날짜 − last_success 날짜(UTC).
+
 출력(공개 Actions 로그 · 실행 요약에 남는다 — 카드 키 · 칸 키 · 사유 코드 · 일수만. 출처 오류 원문 · 주소 · 경로는 싣지 않는다):
   --github-output  ref_alert=1(올릴 칸이 있다) 또는 0, ref_summary=<카드>.<칸>:<사유>:<일수>d · <층>:<코드>:<일수>d 를 빈칸으로 이은
                    짧은 목록(SUMMARY_MAX개까지, 넘으면 +<남은 수>)
   --step-summary   받지 못한 칸 모두의 표(카드 · 칸 · 사유 · 일수 · 문턱 · 올림) + 읽지 못한 카드 파일
-  표준 출력        한 줄 요약. --event가 schedule이 아니면(수동 실행 등) 올릴 칸마다 ::warning:: — 메일은 alert 잡이
-                   예약 실행에서만 낸다(daily.yml).
+  표준 출력        한 줄 요약. --event가 schedule이 아니면(운영자가 누른 수동 실행 등) 올릴 칸마다 ::warning:: — 메일은 alert 잡이
+                   예약 실행과 PC가 건 실행(workflow_dispatch의 source=pc — 2026-12-04)에서만 낸다. daily.yml은 그 둘에 --event
+                   schedule을 넘긴다(scripts/ci_gate.py가 가른 check 잡 출력 scheduled).
   사유 코드는 칸의 error 문구를 그 카드 수집기(scripts/<카드>_fetch.py)의 REASONS에서 거꾸로 찾은 것이다. 못 찾으면 other.
+  한국 시장 묶음은 korea.json의 reason 코드를 그대로(꼴이 아니면 other).
   깨진 카드 파일은 ::warning:: 한 줄과 표의 한 줄로만 남긴다(올리지 않는다 — 다음 수집이 다시 쓴다).
 
 사용법: python scripts/ref_health.py [--data data] [--now ISO] [--event schedule]
@@ -79,7 +94,12 @@ FREQ = {
     "tp": {"weekly": "w", "models": "m"},
 }
 # 설정·비밀값 사유 — 운영자가 설정을 고치기 전에는 풀리지 않는다(첫날에 올린다)
-CONFIG = {"sec": ("no_ua", "leak")}
+# 한국 시장 묶음(머리말) — 문턱은 실패한 예약의 수, 형식 사유는 첫 실패에 바로(CONFIG에 함께 둔다)
+KOREA = "korea"
+KOREA_LIMIT = 3
+KOREA_FORMAT = ("unreadable_notices", "regressed", "empty_or_duplicate")
+KOREA_WAIT = ("unavailable", "timeout", "stale", "calendar_month")     # 문턱 쪽 — 둘을 합치면 korea_market의 사유 코드 전부(테스트가 본다)
+CONFIG = {"sec": ("no_ua", "leak"), KOREA: KOREA_FORMAT}
 CARD_RE = re.compile(r"[a-z0-9_]{1,40}")
 KEY_RE = re.compile(r"[A-Za-z0-9_]{1,40}")
 CODE_RE = re.compile(r"[a-z_]{1,20}")
@@ -234,8 +254,45 @@ def layer_rows(data):
     return rows, broken
 
 
+def _stamp(value):
+    """시간대가 있는 ISO 시각 → UTC datetime, 아니면 None."""
+    if not isinstance(value, str):
+        return None
+    try:
+        t = datetime.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return t.astimezone(datetime.timezone.utc) if t.tzinfo is not None else None
+
+
+def korea_rows(data):
+    """(rows, broken) — 한국 시장 묶음(머리말)마다 받지 못한 줄. rows의 꼴은 scan과 같고, slots(나이를 실패한 예약 수로) ·
+    shown(일수를 셀 날 — last_success의 날짜)을 더 든다. 파일이 없으면 보지 않는다."""
+    doc = _read(os.path.join(data, KOREA + ".json"))
+    if doc is None:
+        return [], []
+    feeds = doc.get("feeds") if doc else None
+    if not isinstance(feeds, dict):
+        return [], [KOREA]
+    rows = []
+    for key in sorted(feeds):
+        feed = feeds[key]
+        if not isinstance(feed, dict) or feed.get("ok") is True:
+            continue
+        last = _stamp(feed.get("last_success"))
+        if last is None:
+            continue                                 # 한 번도 받지 못한 묶음 — 화면이 '자료 없음'
+        reason = feed.get("reason")
+        code = reason if isinstance(reason, str) and CODE_RE.fullmatch(reason) else "other"
+        # 기준 = 마지막 성공이 속한 슬롯의 날짜 — 그 뒤 첫 슬롯이 슬롯 나이 1(처음 실패한 예약, 형식 사유는 그날 올린다)
+        rows.append({"card": KOREA, "item": key if KEY_RE.fullmatch(key) else "?", "code": code,
+                     "since": slot_of(last).date(), "limit": KOREA_LIMIT, "slots": True, "shown": last.date()})
+    return rows, []
+
+
 def judge(rows, now):
-    """rows에 나이(age — 실행 날짜 기준)와 올리는 까닭(why — limit · config · monday)을 붙인다. 판정은 슬롯 날짜로(머리말)."""
+    """rows에 나이(age — 실행 날짜 기준)와 올리는 까닭(why — limit · config · monday)을 붙인다. 판정은 슬롯 날짜로(머리말).
+    slots가 참인 줄(한국 시장 묶음)은 슬롯 나이를 since 뒤 이번 슬롯까지의 평일 수(= 예약 수)로 세고, 첫 슬롯은 나이 1이다."""
     now = now.astimezone(datetime.timezone.utc)
     slot = slot_of(now)
     day = slot.date()
@@ -244,14 +301,17 @@ def judge(rows, now):
     for r in rows:
         since = r.pop("since")
         r["age"] = (now.date() - r.pop("shown", since)).days
-        age = (day - since).days
+        if r.pop("slots", False):                    # 예약 수로 — 한 슬롯이 한 칸, 첫 실패가 1
+            age, step, first = weekdays_between(since, day), 1, 1
+        else:
+            age, step, first = (day - since).days, gap, 0
         config = r["code"] in CONFIG.get(r["card"], ())
         why = []
-        if r["limit"] <= age < r["limit"] + gap:
+        if r["limit"] <= age < r["limit"] + step:
             why.append("limit")
-        if config and 0 <= age < gap:
+        if config and first <= age < first + step:
             why.append("config")
-        if monday and age >= 0 and (age >= r["limit"] or config):
+        if monday and age >= first and (age >= r["limit"] or config):
             why.append("monday")
         r["why"] = why
     return rows
@@ -318,8 +378,9 @@ def main(argv=None, environ=None):
     now = now.astimezone(datetime.timezone.utc)
     rows, broken = scan(a.data)
     more, gone = layer_rows(a.data)
-    judged = judge(rows + more, now)
-    broken += gone
+    korea, lost = korea_rows(a.data)
+    judged = judge(rows + korea + more, now)
+    broken += lost + gone
     layers = [r for r in judged if r["item"] is None]
     # PC 층은 늘 한 줄씩 생긴다 — 문턱을 넘었거나 올릴 때만 '받지 못한 칸'으로 센다(나이는 실행 요약의 한 줄에)
     rows = [r for r in judged if r["item"] is not None or r["why"] or r["age"] >= r["limit"]]
@@ -329,9 +390,10 @@ def main(argv=None, environ=None):
           + (f" — {line}" if line else ""))
     if a.event != "schedule":
         for r in picked:
-            print(f"::warning::{'PC 층이 멈춤' if r['item'] is None else '참고 카드가 오래 받지 못함'}(수동 실행 — 메일 없음): {token(r)}")
+            what = "PC 층이 멈춤" if r["item"] is None else "한국 시장 묶음이 오래 받지 못함" if r["card"] == KOREA else "참고 카드가 오래 받지 못함"
+            print(f"::warning::{what}(수동 실행 — 메일 없음): {token(r)}")
     for card in broken:
-        print(f"::warning::{'PC 층' if card in LAYERS else '참고 카드'} 파일을 읽지 못함: {card}")
+        print(f"::warning::{'PC 층' if card in LAYERS else '한국 시장' if card == KOREA else '참고 카드'} 파일을 읽지 못함: {card}")
     _append(a.github_output, f"ref_alert={1 if picked else 0}\nref_summary={line}\n")
     _append(a.step_summary, table(rows, broken, layers))
     return 0

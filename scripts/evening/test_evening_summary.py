@@ -43,7 +43,11 @@ class ScriptTest(unittest.TestCase):
     def test_parameters_and_defaults(self):
         block = self.code.split("param(", 1)[1].split("\n)", 1)[0]
         want = {"RepoDir": '[string]$RepoDir = ""', "Yes": "[switch]$Yes", "Schedule": "[switch]$Schedule", "Unschedule": "[switch]$Unschedule",
-                "At": '[string]$At = "17:45"', "Late": '[string]$Late = "23:30"', "Morning": '[string]$Morning = "07:30"', "TaskName": '[string]$TaskName = "MacroEveningSummary"'}
+                "At": '[string]$At = "17:45"', "Late": '[string]$Late = "23:30"', "Morning": '[string]$Morning = "07:30"', "TaskName": '[string]$TaskName = "MacroEveningSummary"',
+                # 아침 판 PC 1차 실행(2026-12-04) — 저녁 인자 뒤에 더했다($Morning은 저녁 작업의 07:30 트리거 시각이라 실행 스위치는 -MorningDispatch)
+                "MorningDispatch": "[switch]$MorningDispatch", "ScheduleMorning": "[switch]$ScheduleMorning",
+                "UnscheduleMorning": "[switch]$UnscheduleMorning", "MorningAt": '[string]$MorningAt = "07:25"',
+                "MorningTaskName": '[string]$MorningTaskName = "MacroMorningDispatch"'}
         self.assertEqual(re.findall(r"\$(\w+)", block), list(want))
         for line in want.values():
             self.assertIn(line, block)
@@ -69,6 +73,45 @@ class ScriptTest(unittest.TestCase):
         self.assertIn('$self = Join-Path $repo "scripts\\evening\\Evening-Summary.ps1"', code)     # 게시 전용 폴더 안의 것을 등록한다
         self.assertIn('New-ScheduledTaskAction -Execute "powershell.exe" -Argument $arg', code)
         self.assertNotIn("-RunLevel Highest", code)
+
+    def test_morning_task_is_separate(self):
+        """아침 판 PC 1차 실행(2026-12-04) — 따로 등록하는 작업 MacroMorningDispatch: 화~토 07:25(미국 영업일 다음 날 아침, GitHub 예약
+        07:17 뒤), 5분 제한, 저녁 작업과 같은 Principal · Settings 꼴. 저녁 작업의 인자 · 트리거는 그대로(재등록 불필요)."""
+        code = self.code
+        block = code[code.index("if ($ScheduleMorning) {"):code.index("if ($MorningDispatch) {")]
+        self.assertEqual(re.findall(r"New-ScheduledTaskTrigger -Weekly -DaysOfWeek (\S+) -At (\$\w+)\s*$", block, re.M),
+                         [("Tuesday,Wednesday,Thursday,Friday,Saturday", "$whenDispatch")])
+        self.assertIn('[datetime]::ParseExact($MorningAt, "HH:mm", $culture)', block)
+        for word in ("-StartWhenAvailable", "-AllowStartIfOnBatteries", "-DontStopIfGoingOnBatteries",
+                     "-ExecutionTimeLimit (New-TimeSpan -Minutes 5)", "-MultipleInstances IgnoreNew", "-LogonType Interactive",
+                     "-RunLevel Limited", "Register-ScheduledTask -TaskName $MorningTaskName", 'Join-Path $repo "scripts\\morning_dispatch.py"',
+                     'New-ScheduledTaskAction -Execute "powershell.exe" -Argument $argMorning'):
+            self.assertIn(word, block, word)
+        action = re.search(r"\$argMorning = '([^']+)' -f \$self, \$repo", block)
+        self.assertEqual(action.group(1), '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -MorningDispatch -RepoDir "{1}"')
+        self.assertNotIn("$TaskName -", block)                                  # 저녁 작업을 건드리지 않는다
+        gone = code[code.index("if ($UnscheduleMorning) {"):code.index("if ($ScheduleMorning) {")]
+        self.assertIn("Unregister-ScheduledTask -TaskName $MorningTaskName -Confirm:$false", gone)
+        self.assertNotIn("-TaskName $TaskName", gone)
+        self.assertEqual(code.count("Unregister-ScheduledTask -TaskName $TaskName "), 1)          # 저녁 작업을 지우는 곳은 -Unschedule 하나
+        self.assertLess(code.index("if ($Schedule) {"), code.index("if ($ScheduleMorning) {"))
+        self.assertLess(code.index("if ($MorningDispatch) {"), code.index("if (-not $Yes) {"))
+
+    def test_morning_run_passes_its_exit_code_and_touches_no_evening_step(self):
+        code = self.code
+        block = code[code.index("if ($MorningDispatch) {"):code.index("if (-not $Yes) {")]
+        self.assertIn('$mdArgs = @("-X", "utf8", (\'"{0}"\' -f $md), "--repo-dir", (\'"{0}"\' -f $repo))', block)
+        self.assertIn("Start-Process -FilePath $py -ArgumentList $mdArgs -WindowStyle Hidden -Wait -PassThru", block)
+        self.assertIn("$mcode = $m.ExitCode", block)
+        self.assertRegex(block, r"exit \$mcode\s*\}\s*$")
+        self.assertLess(block.index("if ($mcode -eq 0)"), block.index("Set-Content -LiteralPath $MorningErrorFile"))
+        self.assertIn('$MorningErrorFile = Join-Path $NotesDir "morning-dispatch-error.txt"', code)
+        for word in ("evening_llm", "people_push", "fi_weekly", "$ErrorFile", "$code"):
+            self.assertNotIn(word, block.replace("$MorningErrorFile", ""), word)          # 저녁 단계 · 저녁 오류 파일 · 저녁 종료코드와 무관
+        lines = block[block.index("$morningLines = @("):block.index("Set-Content -LiteralPath $MorningErrorFile")]
+        self.assertEqual(set(re.findall(r"\bcode=(\w+)", lines)), {"have", "dispatched", "gh", "shape", "error"})
+        self.assertIn("morning-dispatch.log", lines)                         # 로그는 파이썬(scripts/morning_dispatch.py)이 남긴다
+        self.assertNotIn("Add-Content", block)
 
     def test_run_is_hidden_guarded_and_passes_the_exit_code_on(self):
         code = self.code
@@ -159,7 +202,8 @@ class ScriptTest(unittest.TestCase):
         for word in ("INSIDE the publish-only folder", "-Schedule -RepoDir", "-Unschedule", "-Yes -RepoDir", "evening-summary.log",
                      "evening-summary-error.txt", "EVENING_ENABLED", "only when it is due", "AND run -Unschedule", "three triggers",
                      "SEPARATE step runs scripts\\people_push.py", "BEFORE the evening run", "people-remarks.json", "people-push.log",
-                     "whether"):
+                     "whether", "MacroMorningDispatch", "-ScheduleMorning", "-UnscheduleMorning", "-MorningDispatch",
+                     "morning-dispatch.log", "morning-dispatch-error.txt", "source=pc", "never changes the evening task"):
             self.assertIn(word, head, word)
 
 

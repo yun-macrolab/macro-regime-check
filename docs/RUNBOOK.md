@@ -20,10 +20,12 @@ README의 해당 절, 두 워크플로(`.github/workflows/daily.yml` · `evening
 | 오늘 갱신 실패 | 메일 | alert 잡 | `data/status.json`의 `ok`가 true가 아니다 — 수집·판정(`regime_check.py`) 또는 공개본(`render_public.py`)이 실패. 페이지는 직전 공개본 + 실패 배너. FRED는 2개 시리즈까지 비워도 되고 3개 이상 못 받으면 그날 기록이 없다 | `scripts/regime_check.py` · `scripts/render_public.py`(판정 코드 `fred_fetch.py` · `regime_rules.py`는 해시로 묶여 운영자만) | update 잡 '수집·판정' · '공개본 만들기' 단계 로그 → 풀린 뒤 Run workflow → `data/status.json`의 `ok: true` |
 | 그래프 자료 생성 실패 | 메일 | alert 잡 | `render_charts.py` 실패. 직전 그래프와 기준일 안내가 남는다(판정은 멀쩡) | `scripts/render_charts.py` | update 잡 '그래프 자료 만들기' 로그 · `python -X utf8 scripts/test_render_charts.py` |
 | 국고채 참고 자료 수신 실패 | 메일 | alert 잡 | 텔레그램 공개 채널의 일일동향 글을 못 읽었다(채널 글 형식이 바뀌었을 수 있다). 직전 값과 그 날짜가 남는다 | `scripts/ktb_fetch.py` | update 잡 '국고채 참고 자료 받기' 로그 · `python -X utf8 scripts/test_ktb_fetch.py` |
-| 한국 시장 자료 일부 수신 실패 | 메일 | alert 잡 | 12개 묶음 가운데 하나 이상 실패(`data/korea-status.json`이 `partial` 또는 `failure`). 실패 묶음에만 화면 경고 | `scripts/korea_market.py` · `korea_issuance.py` · `korea_msb.py` | `data/korea.json`의 묶음별 상태 · 마지막 성공일, '한국 시장 학습 자료 받기' 로그 · `python -X utf8 scripts/test_korea_market.py` |
+| 한국 시장 자료 수신 실패 | 메일 | alert 잡 | `data/korea-status.json`의 `state`가 `failure` — 12개 묶음이 모두 실패했거나, 수집이 시간 초과 · 오류로 끝나 이번 실행의 새 스냅샷이 아니다(2026-12-04부터 이것만 그날 메일 — 일부 묶음 실패는 아래 경고 줄과 '참고 카드가 오래 받지 못했거나…'). 화면은 마지막 성공 자료와 날짜 | `scripts/korea_market.py` · `korea_issuance.py` · `korea_msb.py` · `korea_status.py` | `korea-status.json`의 `state` · `last_success`, '한국 시장 학습 자료 받기' 로그 · `python -X utf8 scripts/test_korea_market.py` |
+| 한국 시장 묶음 일부 수신 실패 | 경고 | update 잡 '한국 시장 갱신 종료 기록' 단계 | `state`가 `partial` — 일부 묶음만 실패(실패 묶음에만 화면 경고). 짧은 실패는 이것뿐이고, 오래가면 참고 카드 점검이 `korea.<묶음>:<사유>:<일수>d`로 메일(실패한 예약 3번째 · 형식 사유는 첫 실패 · 월요일 요약). 2026-11-28~ 외국인 순매수 3·10년(`foreign3` · `foreign10`)이 KRX의 HTTP 403(러너 IP 차단으로 보임)으로 `unavailable` | 형식 사유(`unreadable_notices` · `regressed` · `empty_or_duplicate`)면 그 묶음의 파서(`korea_market.py` · `korea_issuance.py` · `korea_msb.py`). `unavailable` · `timeout`은 대개 출처 쪽 | `data/korea.json`의 묶음별 `reason` · `last_success` · 실행 요약의 '참고 카드 · PC 층 수신 상태' 표 |
 | 봇 커밋 뒤 실자료 테스트 실패 | 메일 | alert 잡 | 커밋·배포는 이미 끝났다. 새 `data/`가 `RealDataTest`(장부 · 연표 · TIC)의 기대와 어긋남 — 테스트의 기대가 낡은 경우가 먼저다(2026-11-20 사례는 오탐) | 테스트(`scripts/test_ledger_build.py` · `test_timeline_build.py` · `test_tic_fetch.py`)나, 정말 틀렸으면 그 자료를 만든 수집기 | update 잡 '실자료 테스트' 로그 · `cd scripts && python -m unittest test_ledger_build.RealDataTest test_timeline_build.RealDataTest test_tic_fetch.RealDataTest` |
-| 참고 카드가 오래 받지 못했거나 PC 층이 멈춤 | 메일(예약 실행만 — 문턱 첫 예약 · 설정 사유 첫 예약 · 월요일 요약) | alert 잡 | `카드.칸:사유:일수d` = 참고 카드 칸이 일간·주간 7일 · 월간·분기 40일 넘게 못 받음. `층:코드:일수d` = PC 층 멈춤: `remarks` 10일 · `fiweekly` 21일 · `picks` 평일 2판 넘게 뒤. `no_ua` = SEC 연락처 비밀값 없음 | 카드는 `scripts/<카드>_fetch.py`(짝 모듈이면 운영자가 비공개 쪽과 함께), `no_ua`는 Secret `SEC_USER_AGENT`, 층은 PC(1-4) | update 잡 실행 요약의 '참고 카드 · PC 층 수신 상태' 표 · 그 카드 단계 로그. 층은 PC의 `people-push.log` · `fi-weekly.log` · `evening-summary.log`와 예약 작업 |
-| 잡무 달력의 작업이 기한을 14일 넘김 | 메일(예약 실행만 — 기한 + 14일 첫 예약 · 월요일) | alert 잡 | `docs/maintenance.json`의 작업이 기한을 14일 넘게 지났다(`작업id:일수d`) | 작업의 `files` | update 잡 실행 요약 '잡무 달력' 표 · `python -X utf8 scripts/maintenance_check.py`. 끝낸 반복 작업은 `due`를 다음 기한으로 |
+| 참고 카드가 오래 받지 못했거나 PC 층이 멈춤 | 메일(예약 실행 · PC가 건 실행만 — 문턱 첫 예약 · 설정 사유 첫 예약 · 월요일 요약) | alert 잡 | `카드.칸:사유:일수d` = 참고 카드 칸이 일간·주간 7일 · 월간·분기 40일 넘게 못 받음. `korea.<묶음>:<사유>:<일수>d` = 한국 시장 묶음이 실패한 예약 3번째(형식 사유는 첫 실패 — 일수는 마지막 성공부터). `층:코드:일수d` = PC 층 멈춤: `remarks` 10일 · `fiweekly` 21일 · `picks` 평일 2판 넘게 뒤. `no_ua` = SEC 연락처 비밀값 없음 | 카드는 `scripts/<카드>_fetch.py`(짝 모듈이면 운영자가 비공개 쪽과 함께), 한국 묶음은 위 줄, `no_ua`는 Secret `SEC_USER_AGENT`, 층은 PC(1-4) | update 잡 실행 요약의 '참고 카드 · PC 층 수신 상태' 표 · 그 카드 단계 로그. 층은 PC의 `people-push.log` · `fi-weekly.log` · `evening-summary.log`와 예약 작업 |
+| 잡무 달력의 작업이 기한을 14일 넘김 | 메일(예약 실행 · PC가 건 실행만 — 기한 + 14일 첫 예약 · 월요일) | alert 잡 | `docs/maintenance.json`의 작업이 기한을 14일 넘게 지났다(`작업id:일수d`) | 작업의 `files` | update 잡 실행 요약 '잡무 달력' 표 · `python -X utf8 scripts/maintenance_check.py`. 끝낸 반복 작업은 `due`를 다음 기한으로 |
+| 예약 실행이 18시간 넘게 늦었다 | 메일(예약 실행 · PC가 건 실행만 — 그 슬롯에 한 번) | alert 잡 | `data/status.json`의 `run.delay_min` ≥ 1,080(`write_status.LATE_MIN`) — 이 실행이 슬롯(UTC 월~금 22:17)보다 18시간 넘게 늦게 시작했다. 판은 이 실행이 냈다. PC의 아침 실행이 먼저 걸었으면 늦은 예약 실행은 check에서 건너뛰어 이 메일이 없다 | 대개 없음(GitHub 쪽). PC 아침 작업(`MacroMorningDispatch`)이 돌았는지 | PC의 `morning-dispatch.log`(1-4) · `git log -p data/status.json`의 `run` |
 | 나머지 테스트 | 메일 | alert 잡 | tests 잡(화면 · README · 인물 · 운영 문서 · node 그리기) 실패 → 배포만 건너뜀(사이트는 직전 판). 예약·수동 실행이면 판정 · 상태 · `data/` 봇 커밋은 그대로 됐다 | 깨진 테스트가 가리키는 곳 | tests 잡 로그 · `python -X utf8 scripts/run_checks.py` → 고쳐 push하면 그 push 실행이 배포 |
 | Pages 배포 실패 | 메일 | alert 잡 | pages_build(올리기) 또는 deploy(배포, 30초 뒤 한 번 재시도 포함) 실패 — 사이트는 직전 판. main의 자료는 그대로 | 대개 없음(GitHub 쪽). Pages 설정은 5절 | pages_build · deploy 잡 로그 → Run workflow 또는 다음 push |
 | 실자료 테스트 실패 | 경고(뒤따라 위 '봇 커밋 뒤 실자료 테스트 실패' 메일) | update 잡 실자료 테스트 단계 | 같은 사건의 단계 쪽 줄 | 위와 같다 | 위와 같다 |
@@ -60,12 +62,16 @@ README의 해당 절, 두 워크플로(`.github/workflows/daily.yml` · `evening
 |---|---|---|---|
 | 일정표(data/calendar.json)의 <낱말> 일정이 · 일정표(data/calendar.json)가 비어 있다 | 저녁 collect(`evening_run.py`) | 그 낱말의 마지막 일정이 주기(`CAL_CYCLE`) 안 — 공식 일정을 읽어 `data/calendar.json`과 `scripts/evening/test_calendar.py`의 LEDGER · CHECKED를 같은 커밋에서 | 잡무 달력 `calendar-*` 작업 |
 | 나왔어야 할 판(…)에 AI 요약 층이 없다 | 저녁 watch | PC의 AI 요약이 아직 안 올라왔다(이튿날 08:00 전에는 notice로 낮춤) | PC `evening-summary.log`(1-4) |
-| 참고 카드가 오래 받지 못함 · PC 층이 멈춤(수동 실행 — 메일 없음) · 파일을 읽지 못함 | 아침 '참고 카드 수신 상태 점검'(`ref_health.py`) | 예약 실행이면 메일이 될 것의 수동 실행 쪽 줄 · 깨진 카드 파일 | 실행 요약 표 |
+| 참고 카드가 오래 받지 못함 · 한국 시장 묶음이 오래 받지 못함 · PC 층이 멈춤(수동 실행 — 메일 없음) · 파일을 읽지 못함 | 아침 '참고 카드 수신 상태 점검'(`ref_health.py`) | 예약 · PC 실행이면 메일이 될 것의 수동 실행(운영자가 누른 것) 쪽 줄 · 깨진 카드 파일 | 실행 요약 표 |
 | 잡무 달력의 작업이 기한을 14일 넘김(수동 실행 — 메일 없음) · 잡무 달력(docs/maintenance.json)을 읽지 못함 | 아침 '잡무 달력 점검'(`maintenance_check.py`) | 위 메일의 수동 실행 쪽 줄 · 달력 파일이 깨짐(관문의 `test_maintenance_check.py`가 먼저 막는다) | `docs/maintenance.json` |
 | [ledger_build] · [timeline_build] · [lp_fetch] … | 아침 각 단계 | 그 카드만 직전 파일 그대로(알림 없음) | 그 단계 로그 · 수집기 머리말 |
 | node가 PATH에 없다 · node 테스트 실패 | tests 잡(`ci_gate_tests.py node`) | 'node 테스트' 단계 실패 → '나머지 테스트' 메일 | tests 잡 로그 |
 
-### 1-4. PC 예약 작업(`MacroEveningSummary`)의 로그와 오류 파일
+### 1-4. PC 예약 작업(`MacroEveningSummary` · `MacroMorningDispatch`)의 로그와 오류 파일
+
+아침 작업 `MacroMorningDispatch`(2026-12-04 — KST 화~토 07:25, 5분 제한)는 `scripts/morning_dispatch.py`를 돌려 이번 슬롯의 판이 main에 없을 때만
+`daily.yml`을 `source=pc`로 건다(예약 실행과 같은 알림 규칙 · 늦게 온 예약 실행은 check에서 건너뜀). 한 실행에 한 줄 `morning-dispatch.log`,
+종료코드가 0이 아니면 `morning-dispatch-error.txt`(성공하면 지워진다) — 종료코드 0 have · dispatched / 2 gh · shape / 1 예상하지 못한 실패.
 
 로그는 `%USERPROFILE%\.macro-notes\`의 `evening-summary.log`(저녁 AI 요약 — make 줄) · `people-push.log`(연준 인물 발언) · `fi-weekly.log`(평가사).
 실패하면 `evening-summary-error.txt`가 남고(성공하면 지워진다) 아래 낱말로 나뉩니다. 종료코드 0 올렸거나 할 일 없음 · 2 요약 층을 못 냄(규칙판은 그대로) · 1 예상하지 못한 실패.
@@ -93,6 +99,9 @@ README의 해당 절, 두 워크플로(`.github/workflows/daily.yml` · `evening
 | `code=moved` | 〃 | 문장을 만드는 사이 판이 바뀌었거나 내려감 — 다음 실행이 다시 | 없음 | 다음 실행 |
 | `code=push` | 〃 | push 거절(gh 로그인 · 네트워크 · pre-push 검사) | `gh auth status` · 그 폴더에서 `python -X utf8 scripts/check_blind.py` | 줄 끝 `push_s=` |
 | `source` · `file` · `roster` · `dirty` … | `people-push.log` | 원본(`%USERPROFILE%\.macro-notes\people-remarks.json` — 비공개 파이프라인이 씀)이 없음 · 약속 위반(`why=`에 규칙 이름) · 명단(`site/people-data.js`)을 못 읽음 · 그 밖은 위 게시 낱말과 같다 | 비공개 파이프라인의 결론 런 · 게시 전용 폴더 | 아침 점검의 `remarks:stale`이 사라지는지 |
+| `code=have` · `code=dispatched`(오류 아님) | `morning-dispatch.log` | 이번 슬롯의 판이 이미 main에 있다 · `daily.yml`을 `source=pc`로 걸었다(`run=` 실행 번호, `?`는 못 찾음) | 없음 | Actions의 그 실행 · 늦은 예약 실행은 check의 notice로 건너뜀 |
+| `code=gh` | 〃 | gh를 못 찾았거나 실패(로그인 · 네트워크 · 권한) — 아무것도 걸지 않았다(예약 실행이 늦게라도 낸다) | `gh auth status` | `Evening-Summary.ps1 -MorningDispatch -RepoDir <폴더>`를 한 번 |
+| `code=shape` · `code=error` | 〃 | main의 `data/status.json`이나 실행 목록이 기대한 JSON이 아님 · 예상하지 못한 실패(`kind=`) | `scripts/morning_dispatch.py` | `python -X utf8 scripts/test_morning_dispatch.py` |
 | `kis=` · `kap=` · `sum=` · `code=` | `fi-weekly.log` | `fetch` · `timeout` · `budget` · `format` · `cover` · `pypdf` · `pdf`(받기) · `sum=model`(+`ask=` · `why=`) · `code=switch`(`FI_WEEKLY_OFF`를 못 읽음) · `code=gone`(main에 스크립트 없음) | `fi_weekly.py` 머리말의 로그 칸 · `pypdf`는 같은 Python에 `requirements.txt` | 다음 주 새 호 |
 
 ## 2. 운영자가 자리를 비울 때 — 끄는 순서와 부작용
@@ -101,7 +110,7 @@ PC가 켜져 있고 claude · gh 로그인이 살아 있으면 끌 필요는 없
 
 1. **저녁판 끄기** — 저장소 변수 `EVENING_ENABLED`를 `true`가 아닌 값으로(또는 지움). 부작용: **규칙판(evening.yml의 예약 수집 · 게시 · 감시)까지 꺼진다** — AI 요약만 끄는 스위치가 아니다. PC 쪽 `evening_llm.py`도 규칙판 실행을 시작하지 않고, 올라가 있는 문장은 빈 층으로 바꾼다. 수동 실행(시험 수집)과 '내리기'는 꺼 둔 동안에도 된다. 연준 인물 발언 · 평가사 단계는 이 스위치와 무관하게 계속 돈다.
 2. **평가사 주간 보고서 끄기** — 변수 `FI_WEEKLY_OFF` = `all`(또는 `kis` · `kap`). 지금은 변수가 없다(= 둘 다 싣기). 다음 PC 실행이 그 출처를 파일에서 뺀다. 두 출처를 다 내리면 아침 점검의 `fiweekly` 층도 보지 않는다. 변수를 읽지 못한 날은 받지도 올리지도 않는다(`code=switch`). 칸을 아예 없애려면 변수를 먼저, 그다음 main에서 `data/fi_weekly.json`과 `scripts/fi_weekly.py`를 함께 지운다.
-3. **PC 예약 작업 멈추기** — `Disable-ScheduledTask -TaskName MacroEveningSummary`(되돌리기 `Enable-ScheduledTask`). `-Unschedule`(등록 삭제)보다 안전하다 — 다시 켤 때 `-RepoDir`를 다시 줄 필요가 없다. 부작용은 둘이 같다: 한 작업이 평가사 → **연준 인물 발언 게시** → 저녁 AI 요약을 차례로 돌리므로 셋 다 멈춘다. 인물 게시가 멈추면 **내리기(비공개 평가 로그의 agree=N)도 반영되지 않아** 내린 발언이 people.html에 남는다. 아침 점검은 10일 뒤 `remarks:stale`, 21일 뒤 `fiweekly:stale`, 평일 2판 넘게 뒤 `picks:behind`를 메일로 한 번씩, 그 뒤 월요일마다 보낸다. 둘 다 영구히 멈추려면 `Evening-Summary.ps1` 안내대로 먼저 main에서 `data/people_remarks.json`과 `scripts/people_push.py`를 지우고(층 파일이 없으면 점검도 건너뛴다) `-Unschedule`.
+3. **PC 예약 작업 멈추기** — `Disable-ScheduledTask -TaskName MacroEveningSummary`(되돌리기 `Enable-ScheduledTask`). 아침 작업 `MacroMorningDispatch`는 따로다 — 멈추면 아침 판은 GitHub 예약 실행(몇 시간 늦게)이 그대로 낸다(18시간 넘게 늦으면 메일). `-Unschedule`(등록 삭제)보다 안전하다 — 다시 켤 때 `-RepoDir`를 다시 줄 필요가 없다. 부작용은 둘이 같다: 한 작업이 평가사 → **연준 인물 발언 게시** → 저녁 AI 요약을 차례로 돌리므로 셋 다 멈춘다. 인물 게시가 멈추면 **내리기(비공개 평가 로그의 agree=N)도 반영되지 않아** 내린 발언이 people.html에 남는다. 아침 점검은 10일 뒤 `remarks:stale`, 21일 뒤 `fiweekly:stale`, 평일 2판 넘게 뒤 `picks:behind`를 메일로 한 번씩, 그 뒤 월요일마다 보낸다. 둘 다 영구히 멈추려면 `Evening-Summary.ps1` 안내대로 먼저 main에서 `data/people_remarks.json`과 `scripts/people_push.py`를 지우고(층 파일이 없으면 점검도 건너뛴다) `-Unschedule`.
 4. **아침(daily.yml)은 그대로 둔다** — 사람 없이 돈다. 실패 메일이 와도 페이지는 직전 판 + 실패 배너로 스스로 알린다. 잡무 달력의 기한(`docs/maintenance.json`)은 부재 기간에 걸리는 것을 미리 끝낸다.
    GitHub은 공개 저장소에서 60일 동안 저장소 활동이 없으면 예약 워크플로를 끈다고 문서에 적는다 — 봇 커밋이 그 '활동'에 드는지는 **확인 필요**(꺼지면 Actions 화면에서 다시 켠다).
 
@@ -117,7 +126,7 @@ PC가 켜져 있고 claude · gh 로그인이 살아 있으면 끌 필요는 없
   3. 새로 받은 사본에서 기록을 다시 쓴다(도구 — 예: git filter-repo — 는 표준 라이브러리 밖이라 운영자가 고른다 · **확인 필요**). refs/notes도 같이 본다. 다시 쓴 사본에서 `check_blind.py`가 통과하는지 확인.
   4. GitHub의 규칙 세트 **'main 보호 — 강제 push·삭제 차단'**을 잠시 끈다(Settings → Rules → Rulesets → Enforcement). 강제 push 뒤 바로 다시 켠다.
   5. pre-push 가드(`scripts/prepush_guard.py`)는 다시 쓴 커밋을 모두 새 커밋으로 보고 `data/`를 바꾼 커밋마다 `Data-Regenerated-By` 트레일러를 요구하므로 이 push는 훅을 통과하지 못할 가능성이 크다. `--no-verify`는 금지(AGENTS.md)라, 이때의 push 방법은 운영자가 정한다 — **확인 필요**.
-  6. 두 PC 폴더(개발 사본 · 게시 전용 폴더)는 옛 기록을 가진 채라 **다시 클론**한다 → 각각 `git config core.hooksPath .githooks` → git 밖에 둔 `.blind_patterns`를 루트에 복원(다시 클론하면 없어진다 — 미리 따로 둔다). 게시 전용 폴더 경로가 바뀌었으면 `Evening-Summary.ps1 -Schedule -RepoDir <새 폴더>`로 다시 등록. 그다음 스위치 · 예약 작업을 되돌린다.
+  6. 두 PC 폴더(개발 사본 · 게시 전용 폴더)는 옛 기록을 가진 채라 **다시 클론**한다 → 각각 `git config core.hooksPath .githooks` → git 밖에 둔 `.blind_patterns`를 루트에 복원(다시 클론하면 없어진다 — 미리 따로 둔다). 게시 전용 폴더 경로가 바뀌었으면 `Evening-Summary.ps1 -Schedule -RepoDir <새 폴더>`와 `-ScheduleMorning -RepoDir <새 폴더>`로 다시 등록. 그다음 스위치 · 예약 작업을 되돌린다.
   7. GitHub에 남은 옛 커밋 보기(캐시 · SHA 주소)는 GitHub 문서 'Removing sensitive data from a repository'대로 지원 요청이 필요할 수 있다 — **확인 필요**.
 
 ## 4. PC를 다시 꾸릴 때
@@ -128,7 +137,7 @@ PC가 켜져 있고 claude · gh 로그인이 살아 있으면 끌 필요는 없
 4. **개발 사본** — 저장소를 클론 → `git config core.hooksPath .githooks` → 루트에 `.blind_patterns`(5절의 암호화 사본에서).
 5. **게시 전용 폴더** — 같은 저장소를 따로 하나 더 클론(이 일에만 쓴다 — 게시기가 origin/main 끝으로 옮긴다) → `git config core.hooksPath .githooks` → 루트에 `.blind_patterns`(없으면 올리기가 `code=blind`로 멈춘다).
 6. **`%USERPROFILE%\.macro-notes`** — 폴더만 있으면 로그는 다시 생긴다. `people-remarks.json`은 비공개 파이프라인의 결론 런이 쓴다.
-7. **예약 작업** — 게시 전용 폴더 **안의** 사본으로: `powershell -File <게시 전용 폴더>\scripts\evening\Evening-Summary.ps1 -Schedule -RepoDir <게시 전용 폴더>`(평일 17:45 · 23:30, 화~토 07:30, 40분 제한). 비공개 파이프라인의 예약 작업 둘은 그 저장소 쪽 절차 — **확인 필요**.
+7. **예약 작업** — 게시 전용 폴더 **안의** 사본으로: `powershell -File <게시 전용 폴더>\scripts\evening\Evening-Summary.ps1 -Schedule -RepoDir <게시 전용 폴더>`(평일 17:45 · 23:30, 화~토 07:30, 40분 제한). 아침 작업은 따로 한 줄: `powershell -File <게시 전용 폴더>\scripts\evening\Evening-Summary.ps1 -ScheduleMorning -RepoDir <게시 전용 폴더>`(화~토 07:25, 5분 제한 — 저녁 작업은 그대로, 다시 등록할 필요 없음). 지우기는 `-UnscheduleMorning`. 비공개 파이프라인의 예약 작업 둘은 그 저장소 쪽 절차 — **확인 필요**.
 8. **확인** — `Evening-Summary.ps1 -Yes -RepoDir <폴더>`로 한 번 돌리고 `evening-summary.log` · `people-push.log` · `fi-weekly.log`의 마지막 줄을 본다.
 
 ## 5. 재해 복구 목록 — 어디에만 있는가
@@ -155,5 +164,5 @@ PC가 켜져 있고 claude · gh 로그인이 살아 있으면 끌 필요는 없
 | `.blind_patterns` | 두 PC 폴더의 루트(git 밖) | **암호화해서**(도구는 운영자 선택 — **확인 필요**) — Secret은 다시 읽을 수 없어 이것이 유일한 원본 |
 | `%USERPROFILE%\.macro-notes` | `people-remarks.json` · `publish.json`(이 저장소 코드는 읽지 않는다 — 비공개 쪽 파일, **확인 필요**) · `*.log` | 폴더째 복사 |
 | 주간 판정 원본 폴더 | 바탕화면(정확한 경로와 무엇을 담는지는 이 저장소 코드로 확인하지 못함 — **확인 필요**) — 비공개 파이프라인 쪽 | 폴더째 복사 |
-| 예약 작업 3개 | `MacroEveningSummary`(이 저장소) + 비공개 파이프라인의 둘(이름 **확인 필요**) | `Export-ScheduledTask -TaskName <이름> \| Out-File <이름>.xml` — 되살리기 `Register-ScheduledTask -Xml (Get-Content <이름>.xml -Raw) -TaskName <이름>`(`MacroEveningSummary`는 `-Schedule`이 더 간단) |
+| 예약 작업 4개 | `MacroEveningSummary` · `MacroMorningDispatch`(이 저장소) + 비공개 파이프라인의 둘(이름 **확인 필요**) | `Export-ScheduledTask -TaskName <이름> \| Out-File <이름>.xml` — 되살리기 `Register-ScheduledTask -Xml (Get-Content <이름>.xml -Raw) -TaskName <이름>`(이 저장소의 둘은 `-Schedule` · `-ScheduleMorning`이 더 간단) |
 | 로그인 · API 키 | claude · gh 로그인, 사용자 변수 `MRC_CLAUDE_API_KEY`(둔 경우) | 사본을 두지 않는다 — 다시 로그인 · Console에서 새 키 |

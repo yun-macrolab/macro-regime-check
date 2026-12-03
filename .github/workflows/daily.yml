@@ -17,10 +17,14 @@
 #           (2026-11-20 push 2건이 RealDataTest에서 멈췄다). 같은 테스트는 update의 봇 커밋 뒤에 돈다(공개를 막지 않고, 실패하면 alert가
 #           메일). 봇·게시기가 쓰는 data/ 파일을 읽는 테스트가 모두 빠졌는지, 뺀 클래스가 모두 그 명령에 있는지는
 #           scripts/test_gate_isolation.py가 본다(2026-11-29). 로컬·PC 훅은 변수가 없으니 지금처럼 돈다.
-#           예약 실행만: 오늘 판이 이미 main에 있으면(data/status.json이 ok이고, data_date가 오늘(UTC — regime_check가 쓰는 날짜)이며,
-#           last_success가 지금 이전의 마지막 예약 시각(UTC 월~금 22:17 — site/index.html의 lastScheduledRun과 같은 규칙, 여유 시간 0)
-#           뒤) update·배포를 건너뛰고 ::notice::만 남긴다(PC의 수동 실행이 먼저 낸 판을 몇 시간 늦은 예약 실행이 다시 내지 않게).
-#           수동·push 실행은 건너뛰지 않는다. 파일을 못 읽거나 칸이 모자라면 건너뛰지 않는다(지금처럼 돈다).
+#           예약 실행과 PC가 건 실행(workflow_dispatch의 source=pc — 2026-12-04, scripts/morning_dispatch.py)을 scripts/ci_gate.py
+#           daily-skip이 가른다(잡 출력 scheduled — 이 실행이 예약 실행과 같은 알림 규칙을 받는가. 아래 update · alert가 이 값 하나를
+#           되풀이해 쓴다). 그 둘은 이번 슬롯의 판이 이미 main에 있으면(data/status.json이 ok이고, last_success ≥ 슬롯이고, data_date ≥
+#           슬롯 날짜 — 슬롯은 지금 이전의 마지막 UTC 월~금 22:17, ref_health.slot_of와 같은 규칙) update·배포를 건너뛰고 ::notice::만
+#           남긴다(PC가 먼저 건 실행이나 운영자의 수동 실행이 낸 판을 몇 시간 늦은 예약 실행이 다시 내지 않게). 전에는 예약 실행만,
+#           data_date가 오늘(UTC 실행 날짜)이어야 해서 22:17~23:59 UTC에 낸 판을 자정 넘어 돈 예약 실행이 다시 냈다(감사 ci-7).
+#           운영자가 누른 수동 실행(source=manual — 기본값) · push 실행은 건너뛰지 않는다. 파일을 못 읽거나 칸이 모자라면 건너뛰지
+#           않는다(지금처럼 돈다).
 #   tests   나머지 Python 테스트(ci_gate_tests.py rest)와 node 테스트 전부(ci_gate_tests.py node — 목록은 test_page_parse.
 #           node_test_names). check 다음에(needs: check — check가 기록한 그 커밋에서, 공개 전 검사를 통과한 커밋만) update와 나란히
 #           돈다. check와 나란히 돌리지 않는 까닭: 예약 · 수동 실행은 check가 '지금' 끝을 받아 커밋을 정하므로, 따로 받으면 다른 커밋을
@@ -85,8 +89,11 @@
 #           이 실행의 GITHUB_TOKEN을 api.github.com 요청에만 싣는다(읽기만 — 토큰 없는 요청의 시간당 60번 한도를 피하려고). 끝까지
 #           읽지 못한 날은 판정 쪽을 직전 파일 그대로 두고(경고 줄) 로컬 파일에서 오는 칸만 다시 셈하며, 실패해도 알림 없음. 내용이
 #           그대로면 다시 쓰지 않는다.
-#           한국 시장 자료(korea.json)는 시작·종료 기록(korea_status.py → korea-status.json) 사이에서 받는다. 일부 묶음이라도
-#           실패하면 알림(alert)에 넣는다.
+#           한국 시장 자료(korea.json)는 시작·종료 기록(korea_status.py → korea-status.json) 사이에서 받는다. 잡 출력 korea는
+#           korea-status의 state(success · partial · failure)다(2026-12-04). failure(묶음 전체 실패 · 수집이 시간 초과로 끊기거나 죽어
+#           새 스냅샷이 아님)만 그날 알림(alert)에 넣는다. partial(일부 묶음만 실패)은 종료 기록 단계의 경고 줄뿐이고, 오래가는 묶음
+#           실패는 참고 카드 수신 상태 점검(ref_health.py의 한국 시장 묶음 층)이 실패한 예약 3번째 · 형식 사유의 첫 실패 · 월요일
+#           요약에 한 번씩 올린다(전에는 외국인 순매수 둘이 KRX 403으로 막힌 11-28부터 예약마다 같은 메일이 왔다).
 #           봇 커밋의 push가 밀리면(pull --rebase와 push 사이에 main에 새 커밋 — non-fast-forward) 5초 쉬고 한 번만 다시 rebase·push한다.
 #           rebase로 main의 새 커밋을 받은 때는(처음·재시도 모두) push 전에 최종 트리로 공개 전 검사를 다시 돌고, 걸리면 push하지 않는다.
 #           봇 커밋 뒤에 실자료 테스트를 돈다(check에서 뺀 것). 커밋·배포는 이미 끝나 공개를 막지 않고, 실패하면 결과(realdata)를
@@ -94,6 +101,8 @@
 #           참고 카드 수신 상태 점검(ref_health.py, 2026-11-29)은 '상태 기록' 바로 뒤에 돈다. 요청·쓰기 없이 data/*.json의 칸별
 #           failed_since만 읽어, 오래가는 실패가 문턱(일간·주간 7일 · 월간·분기 40일)에 처음 닿은 예약 실행 한 번 · 설정·비밀값 사유(SEC
 #           연락처 미설정 no_ua · leak)의 첫 예약 실행 · 월요일 예약의 요약(문턱을 넘은 칸 모두)에만 ref_alert=1을 잡 출력으로 올린다.
+#           한국 시장 묶음(korea.json의 feeds — reason · last_success, 2026-12-04)도 같은 출력에 합친다: 실패한 예약 3번째(네트워크 ·
+#           HTTP · 시간 초과 · 묵음) · 첫 실패(형식 사유 — 공고 양식 · 과거로 되돌아감 · 빈 자료) · 월요일 요약.
 #           날짜는 실행 날짜가 아니라 예약 시각(UTC 월~금 22:17)의 날짜로 센다 — 늦게 돌아 자정을 넘어도 두 번 올리거나 건너뛰지 않게,
 #           주말에 떨어진 문턱은 월요일 예약이 맡는다. 매일 같은 메일이 오지 않게 — 짧은 실패는 화면의 '받지 못함'과 실행 요약 표로만 본다.
 #           같은 점검이 PC 쪽 세 층의 나이도 본다(2026-11-29 — 멈춰도 공개·CI 어디서도 알 수 없었다): 연준 인물 발언(people_remarks.json의
@@ -104,8 +113,9 @@
 #           파일(site/people-data.js · data/calendar.json · korea_issuance.ANNUAL_LIMITS)만 읽어, 기한이 지났거나 14일 안인 작업을 실행
 #           요약 표로 쓰고, 기한 + 14일을 처음 넘은 예약 실행 한 번 · 월요일 예약에만 maint_alert=1(ref_health.judge를 그대로 — 같은 슬롯 규칙).
 #           '상태 기록'은 이 단계보다 앞의 continue-on-error 단계 결과(MRC_STEP_OUTCOMES — charts · ledger · 참고 카드들 · timeline · korea)와
-#           실행 시작(check의 started) · 예약 슬롯 · 지연(분, 예약 실행만)을 status.json의 refs · run에 더하고 실행 요약에 표로 쓴다
-#           (2026-11-29 — status.json은 실행마다 커밋되므로 git log가 단계 결과 · 예약 지연의 영구 장부가 된다. 화면은 이 칸을 읽지 않는다).
+#           실행 시작(check의 started) · 예약 슬롯 · 지연(분, 예약 실행과 PC가 건 실행만)을 status.json의 refs · run에 더하고 실행 요약에
+#           표로 쓴다(2026-11-29 — status.json은 실행마다 커밋되므로 git log가 단계 결과 · 예약 지연의 영구 장부가 된다. 화면은 이 칸을
+#           읽지 않는다). 지연이 18시간(1,080분) 이상이면 잡 출력 late=1(2026-12-04 — 12-01 슬롯 1,152분, 12-02 슬롯은 23시간 뒤에 돌았다).
 #   pages_build  data/·site/만 조립해 Pages 아티팩트로 올린다. 스크립트·원자료(.work/)는 배포하지 않는다. 권한은 읽기뿐.
 #           check와 tests가 모두 성공해야 돈다(머리말 tests).
 #           push 실행은 조립 직전에 main의 끝을 다시 받아, 그사이 main이 그 커밋보다 앞서 나갔으면 올리기·배포를 건너뛴다(2026-11-04 검토
@@ -114,11 +124,13 @@
 #   deploy  pages_build가 올린 아티팩트를 배포만 한다(Pages·OIDC 권한과 github-pages 환경은 이 잡에만). 올리기와 배포를 다른 잡으로
 #           나눈 것은 같은 잡에서 올린 0.3~0.5초 뒤 배포가 아티팩트 목록을 비어 있게 읽어 실패했기 때문이다(2026-11-24·25 세 번 —
 #           actions/deploy-pages#451과 같은 꼴). 첫 배포가 실패하면 30초 쉬고 한 번만 다시 배포하고, 그것도 실패하면 잡이 실패한다.
-#   alert   수집·생성·그래프·국고채 참고 자료·한국 시장 자료가 실패한 날, 봇 커밋 뒤 실자료 테스트가 실패한 날, 나머지 테스트(tests)가
+#   alert   수집·생성·그래프·국고채 참고 자료가 실패한 날, 한국 시장 자료가 통째로 실패한 날(korea=failure — 일부 묶음은 아래 ref_alert), 봇 커밋 뒤 실자료 테스트가 실패한 날, 나머지 테스트(tests)가
 #           실패한 날(배포를 건너뛰었다 — 예약 · 수동 실행이면 data/는 커밋됨), 그리고 Pages 올리기·배포가 실패한 날(push 실행 포함 —
 #           사이트는 직전 판으로 남는다)은 마지막에 실행을 실패로 끝내 GitHub 알림 메일을 받는다.
-#           참고 카드 수신 상태(ref_alert)와 잡무 달력(maint_alert)은 예약 실행에서만 메일로 올린다 — 수동 실행은 점검 단계의 ::warning::만
-#           남는다. 문구마다 원인 · 손볼 파일 · 확인 방법은 docs/RUNBOOK.md의 표(scripts/test_runbook.py가 이 파일의 문구와 대조한다).
+#           참고 카드 수신 상태(ref_alert — 한국 시장 묶음 포함) · 잡무 달력(maint_alert) · 예약 지연(late — 18시간 이상)은 예약 실행과
+#           PC가 건 실행(check의 scheduled)에서만 메일로 올린다 — 운영자가 누른 수동 실행은 점검 단계의 ::warning::만 남는다. 예약 지연은
+#           슬롯마다 update까지 가는 실행이 하나라(뒤 실행은 check가 건너뛴다) 그 슬롯에 한 번이다. 문구마다 원인 · 손볼 파일 · 확인 방법은
+#           docs/RUNBOOK.md의 표(scripts/test_runbook.py가 이 파일의 문구와 대조한다).
 #
 # 원자료 캐시(actions/cache)는 쓰지 않는다 — 재배포가 제한된 시리즈(S&P·ICE·Moody's) 원값이 러너 밖에 남지 않게.
 # 캐시가 없으면 FRED가 일부 시리즈만 실패한 날 그 값은 비고(2개까지 허용), 3개 이상이면 그날은 기록하지 않는다.
@@ -132,6 +144,15 @@ on:
   schedule:
     - cron: "17 22 * * 1-5"   # UTC 월~금 22:17 = KST 화~토 07:17 (미국 영업일 다음 날 아침). 실제로는 몇 시간 늦게 돈다(2026-09-28~11-06 예약 30번: 2~5시간)
   workflow_dispatch:
+    inputs:
+      # 누가 건 실행인가(머리말 check) — pc는 PC의 예약 작업(scripts/morning_dispatch.py)이 gh workflow run … -f source=pc로 건 것:
+      # 예약 실행과 같은 알림 규칙 · 같은 '이번 슬롯 판 있음' 건너뛰기. Actions 화면에서 누르는 사람은 manual(기본값) 그대로 둔다
+      source:
+        description: "manual = 운영자가 직접(경고만, 건너뛰지 않음) · pc = PC 예약 작업이 건 실행(예약 실행과 같은 규칙)"
+        type: choice
+        options: [manual, pc]
+        default: manual
+        required: false
 
 permissions:
   contents: read
@@ -147,6 +168,7 @@ jobs:
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
       skip: ${{ steps.dup.outputs.skip }}
+      scheduled: ${{ steps.dup.outputs.scheduled }}   # 예약 실행 또는 PC가 건 실행(source=pc) — update · alert의 알림 규칙(머리말 check)
       started: ${{ steps.started.outputs.at }}   # 실행 시작(UTC) — 상태 기록의 run.started_at · 예약 지연(머리말 update)
     env:
       MRC_SKIP_REAL_DATA: "1"   # 실자료 테스트는 문에서 뺀다(머리말 check) — update의 봇 커밋 뒤에 돈다(공개를 막지 않고, 실패하면 메일)
@@ -174,32 +196,14 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.13"
-      # 예약 실행만: 오늘 판이 이미 main에 있으면 update·배포를 건너뛴다(머리말 check). 애매하면 skip=false — 지금처럼 돈다
-      - name: 오늘 판이 이미 main에 있는지(예약 실행만)
+      # 예약 · PC 실행인가(scheduled)와, 그렇다면 이번 슬롯의 판이 이미 main에 있어 update·배포를 건너뛸지(skip) — 머리말 check.
+      # 애매하면 skip=false(지금처럼 돈다). 규칙과 단위 테스트는 scripts/ci_gate.py · test_ci_gate.py
+      - name: 이번 슬롯의 판이 이미 main에 있는지(예약 · PC 실행만)
         id: dup
-        if: github.event_name == 'schedule'
         timeout-minutes: 1
-        run: |
-          python - <<'PY'
-          import datetime, json, os
-          now = datetime.datetime.now(datetime.timezone.utc)
-          slot = now.replace(hour=22, minute=17, second=0, microsecond=0)      # site/index.html lastScheduledRun(여유 시간 0)
-          while slot > now or slot.weekday() >= 5:
-              slot -= datetime.timedelta(days=1)
-          skip = False
-          try:
-              with open("data/status.json", encoding="utf-8") as f:
-                  st = json.load(f)
-              last = datetime.datetime.fromisoformat(st["last_success"])
-              skip = (st["ok"] is True and st["data_date"] == now.date().isoformat()
-                      and last.tzinfo is not None and last >= slot)
-          except Exception:
-              skip = False
-          if skip:
-              print(f"::notice::오늘 판({now.date().isoformat()})이 이미 main에 있다(마지막 성공이 예약 시각 {slot.isoformat()} 뒤) — 수집·배포를 건너뛴다")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-              f.write(f"skip={'true' if skip else 'false'}\n")
-          PY
+        env:
+          MRC_SOURCE: ${{ inputs.source }}
+        run: python scripts/ci_gate.py daily-skip --event "$GITHUB_EVENT_NAME" --source "$MRC_SOURCE"
       - name: PDF 읽기 의존성 설치
         timeout-minutes: 2
         run: python -m pip install -r requirements.txt
@@ -256,11 +260,16 @@ jobs:
     timeout-minutes: 63        # 모든 단계 제한의 합 + 여유 3분 이상 10분 이하(머리말 update — scripts/test_oil_fetch.py가 단계를 읽어 본다)
     permissions:
       contents: write   # 봇이 data/를 커밋한다
+    env:
+      # 예약 실행 또는 PC가 건 실행(check의 scheduled — scripts/ci_gate.py) — 상태 기록의 예약 지연 · 두 점검의 --event(메일 규칙)
+      MRC_SCHEDULED: ${{ needs.check.outputs.scheduled }}
+      MRC_ALERT_EVENT: ${{ needs.check.outputs.scheduled == 'true' && 'schedule' || github.event_name }}
     outputs:
       ok: ${{ steps.status.outputs.ok }}
       charts: ${{ steps.charts.outcome }}
       ktb: ${{ steps.ktb.outcome }}
-      korea: ${{ steps.korea_finish.outputs.ok == 'true' && 'success' || 'failure' }}
+      # korea-status의 state — success · partial(일부 묶음만 — 경고 줄) · failure(그날 메일). 종료 기록이 돌지 못했으면 failure
+      korea: ${{ steps.korea_finish.outputs.state == 'success' && 'success' || steps.korea_finish.outputs.state == 'partial' && 'partial' || 'failure' }}
       publish: ${{ steps.commit.outputs.publish }}
       sha: ${{ steps.commit.outputs.sha }}
       ref_alert: ${{ steps.ref.outputs.ref_alert }}       # 참고 카드 수신 상태 — 1이면 올릴 칸이 있다(메일은 예약 실행에서만)
@@ -268,6 +277,9 @@ jobs:
       maint_alert: ${{ steps.maint.outputs.maint_alert }}       # 잡무 달력 — 1이면 기한 + 14일을 넘긴 작업이 있다(메일은 예약 실행에서만)
       maint_summary: ${{ steps.maint.outputs.maint_summary }}   # 작업id:지난 일수d 목록
       realdata: ${{ steps.realdata.outcome }}             # 봇 커밋 뒤 실자료 테스트 — failure면 alert가 메일
+      scheduled: ${{ needs.check.outputs.scheduled }}     # 예약 실행 또는 PC가 건 실행 — alert의 메일 규칙(머리말 alert)
+      delay_min: ${{ steps.status.outputs.delay_min }}    # 예약 지연(분) — 예약 · PC 실행만, 아니면 빈 값
+      late: ${{ steps.status.outputs.late }}              # 지연 ≥ 18시간(write_status.LATE_MIN)이면 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -427,7 +439,12 @@ jobs:
         timeout-minutes: 1
         env:
           KOREA_OUTCOME: ${{ steps.korea.outcome }}
-        run: python scripts/korea_status.py --state "$KOREA_OUTCOME"
+        # 일부 묶음만 실패(partial)는 이 경고 줄뿐 — 메일은 묶음 전체 실패(failure)만, 오래가면 참고 카드 수신 상태 점검(머리말 update)
+        run: |
+          python scripts/korea_status.py --state "$KOREA_OUTCOME"
+          if grep -qx 'state=partial' "$GITHUB_OUTPUT"; then
+            echo "::warning::한국 시장 묶음 일부 수신 실패 — 오래가면 참고 카드 점검이 메일(실패한 예약 3번째 · 형식 사유는 첫 실패 · 월요일 요약). 묶음별 상태와 마지막 성공일은 korea.json, 표는 이 실행 요약의 '참고 카드 · PC 층 수신 상태'"
+          fi
       - name: 상태 기록
         id: status
         timeout-minutes: 1
@@ -457,22 +474,21 @@ jobs:
           MRC_RUN_STARTED: ${{ needs.check.outputs.started }}
         run: |
           mkdir -p data
-          python scripts/write_status.py --fetch "$FETCH" --render "$RENDER" --step-summary "$GITHUB_STEP_SUMMARY"
-          echo "ok=$(python -c 'import json; print(str(json.load(open("data/status.json"))["ok"]).lower())')" >> "$GITHUB_OUTPUT"
+          python scripts/write_status.py --fetch "$FETCH" --render "$RENDER" --step-summary "$GITHUB_STEP_SUMMARY" --github-output "$GITHUB_OUTPUT"
       # 참고 카드 수신 상태 — data/*.json의 칸별 failed_since와 PC 층 셋의 날짜만 읽는다(요청·쓰기 없음). 문턱에 처음 닿은 예약 · 설정 사유
       # 첫 예약 · 월요일 요약에만 ref_alert=1(머리말 update). 출력은 카드 키·칸 키·층 이름·사유 코드·일수뿐, 표는 실행 요약에. 실패해도 갱신은 그대로
       - name: 참고 카드 수신 상태 점검
         id: ref
         continue-on-error: true
         timeout-minutes: 1
-        run: python scripts/ref_health.py --event "$GITHUB_EVENT_NAME"
+        run: python scripts/ref_health.py --event "$MRC_ALERT_EVENT"
       # 잡무 달력 — docs/maintenance.json(사람이 할 반복 작업)과 탐지기가 읽는 손 관리 파일만 읽는다(요청·쓰기 없음). 기한 + 14일을 처음
       # 넘은 예약 · 월요일 예약에만 maint_alert=1(머리말 update). 출력은 작업 id · 일수뿐, 표는 실행 요약에. 실패해도 갱신은 그대로
       - name: 잡무 달력 점검
         id: maint
         continue-on-error: true
         timeout-minutes: 1
-        run: python scripts/maintenance_check.py --event "$GITHUB_EVENT_NAME"
+        run: python scripts/maintenance_check.py --event "$MRC_ALERT_EVENT"
       - name: notes 받기
         timeout-minutes: 1
         run: git fetch --quiet origin '+refs/notes/*:refs/notes/*'
@@ -617,8 +633,9 @@ jobs:
         (needs.update.outputs.ok != 'true' || needs.update.outputs.charts == 'failure' ||
          needs.update.outputs.ktb == 'failure' || needs.update.outputs.korea == 'failure' ||
          needs.update.outputs.realdata == 'failure' ||
-         (github.event_name == 'schedule' && needs.update.outputs.ref_alert == '1') ||
-         (github.event_name == 'schedule' && needs.update.outputs.maint_alert == '1'))))
+         (needs.update.outputs.scheduled == 'true' && needs.update.outputs.ref_alert == '1') ||
+         (needs.update.outputs.scheduled == 'true' && needs.update.outputs.maint_alert == '1') ||
+         (needs.update.outputs.scheduled == 'true' && needs.update.outputs.late == '1'))))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -634,7 +651,9 @@ jobs:
           REF_SUMMARY: ${{ needs.update.outputs.ref_summary }}
           MAINT_ALERT: ${{ needs.update.outputs.maint_alert }}
           MAINT_SUMMARY: ${{ needs.update.outputs.maint_summary }}
-          EVENT: ${{ github.event_name }}
+          SCHEDULED: ${{ needs.update.outputs.scheduled }}   # 예약 실행 또는 PC가 건 실행(머리말 check)
+          LATE: ${{ needs.update.outputs.late }}
+          DELAY_MIN: ${{ needs.update.outputs.delay_min }}
           BUILD: ${{ needs.pages_build.result }}
           DEPLOY: ${{ needs.deploy.result }}
           TESTS: ${{ needs.tests.result }}
@@ -648,8 +667,9 @@ jobs:
           if [ "$UPDATE" != "success" ]; then
             exit 1                  # push 실행 등 update가 돌지 않은 실행 — 아래 갱신 칸은 비어 있다(테스트 · 배포 실패만 알린다)
           fi
+          # 묶음 전체 실패 · 수집이 끝나지 않음만(korea-status의 failure) — 일부 묶음 실패(partial)는 update의 경고 줄과 참고 카드 점검
           if [ "$KOREA" = "failure" ]; then
-            echo "::error::한국 시장 자료 일부 수신 실패 — korea.json의 항목별 상태와 마지막 성공일 확인"
+            echo "::error::한국 시장 자료 수신 실패(묶음 전체 실패 또는 수집이 시간 초과 · 오류로 끝나지 않음) — 화면은 마지막 성공 자료와 날짜를 보여 준다. korea-status.json의 state · 마지막 성공, '한국 시장 학습 자료 받기' 단계 로그"
           fi
           if [ "$KTB" = "failure" ]; then
             echo "::error::국고채 참고 자료 수신 실패 — 페이지는 직전에 읽은 값과 그 날짜를 보여 준다. 채널 글 형식이 바뀌었는지는 update 잡의 국고채 단계 로그"
@@ -663,12 +683,17 @@ jobs:
           if [ "$REALDATA" = "failure" ]; then
             echo "::error::봇 커밋 뒤 실자료 테스트 실패(RealDataTest) — 커밋·배포는 이미 끝나 공개는 그대로다. 테스트의 기대가 낡았는지 먼저 확인한다(2026-11-20 사례는 테스트 오탐이었다). 새 data/가 정말 틀렸으면 그 자료를 만든 단계를 고친다. 로그는 update 잡의 실자료 테스트 단계"
           fi
-          # 예약 실행에서만 — 수동 실행은 점검 단계의 경고 줄뿐(메일 없음). 문턱 첫 예약 · 설정 사유 첫 예약 · 월요일 요약에만 1이라 매일 같은 메일이 아니다
-          if [ "$EVENT" = "schedule" ] && [ "$REF_ALERT" = "1" ]; then
-            echo "::error::참고 카드가 오래 받지 못했거나 PC 층이 멈춤(카드.칸:사유:일수 · 층:코드:일수 — 일간·주간 7일 · 월간 40일 · 연준 인물 발언(remarks) 10일 · 평가사 주간(fiweekly) 21일 · 저녁 AI 요약(picks) 평일 2판 넘게 뒤의 문턱에 처음 닿은 예약 실행, 연락처 비밀값 같은 설정 사유의 첫 예약, 월요일 요약에만 메일): $REF_SUMMARY — 화면은 직전 값과 '받지 못함'을 보여 준다. 표는 update 잡의 실행 요약, 원인은 그 카드 단계의 로그(PC 층은 PC의 게시기 로그와 예약 작업). no_ua면 SEC_USER_AGENT 비밀값을 넣는다"
+          # 예약 실행과 PC가 건 실행에서만 — 운영자가 누른 수동 실행은 점검 단계의 경고 줄뿐(메일 없음). 문턱 첫 예약 · 설정 사유 첫 예약 ·
+          # 월요일 요약에만 1이라 매일 같은 메일이 아니다
+          if [ "$SCHEDULED" = "true" ] && [ "$REF_ALERT" = "1" ]; then
+            echo "::error::참고 카드가 오래 받지 못했거나 PC 층이 멈춤(카드.칸:사유:일수 · 층:코드:일수 — 일간·주간 7일 · 월간 40일 · 한국 시장 묶음(korea) 실패한 예약 3번째 · 형식 사유는 첫 실패 · 연준 인물 발언(remarks) 10일 · 평가사 주간(fiweekly) 21일 · 저녁 AI 요약(picks) 평일 2판 넘게 뒤의 문턱에 처음 닿은 예약 실행, 연락처 비밀값 같은 설정 사유의 첫 예약, 월요일 요약에만 메일): $REF_SUMMARY — 화면은 직전 값과 '받지 못함'을 보여 준다. 표는 update 잡의 실행 요약, 원인은 그 카드 단계의 로그(PC 층은 PC의 게시기 로그와 예약 작업). no_ua면 SEC_USER_AGENT 비밀값을 넣는다"
           fi
-          # 잡무 달력 — 예약 실행에서만(수동 실행은 점검 단계의 경고 줄뿐). 기한 + 14일 첫 예약 · 월요일 요약에만 1
-          if [ "$EVENT" = "schedule" ] && [ "$MAINT_ALERT" = "1" ]; then
+          # 잡무 달력 — 예약 · PC 실행에서만(운영자가 누른 수동 실행은 점검 단계의 경고 줄뿐). 기한 + 14일 첫 예약 · 월요일 요약에만 1
+          if [ "$SCHEDULED" = "true" ] && [ "$MAINT_ALERT" = "1" ]; then
             echo "::error::잡무 달력의 작업이 기한을 14일 넘김(작업:지난 일수 — 기한 + 14일을 처음 넘은 예약 실행과 월요일 예약에만 메일): $MAINT_SUMMARY — 표는 update 잡의 실행 요약, 하는 법은 docs/maintenance.json의 how. 끝낸 반복 작업은 due를 다음 기한으로 옮긴다. 로컬에서는 python -X utf8 scripts/maintenance_check.py"
+          fi
+          # 예약 지연 — 예약 · PC 실행이 슬롯보다 18시간 이상 늦게 시작했다(status.json run.delay_min). 슬롯마다 update까지 가는 실행은 하나라 한 번
+          if [ "$SCHEDULED" = "true" ] && [ "$LATE" = "1" ]; then
+            echo "::error::예약 실행이 18시간 넘게 늦었다(지연 $DELAY_MIN분 — 슬롯은 UTC 월~금 22:17) — 판은 이 실행이 냈다. PC의 아침 실행(MacroMorningDispatch)이 돌았는지 morning-dispatch.log를 본다. 장부는 git log -p data/status.json의 run.delay_min"
           fi
           exit 1

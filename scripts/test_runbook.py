@@ -54,8 +54,11 @@ def alert_texts(text):
 
 
 def ps1_words(text):
-    """오류 안내문($lines = @( … ) 블록)의 code= · why= 낱말 — {'code=exit', 'why=auth', …}."""
+    """오류 안내문의 code= · why= 낱말 — {'code=exit', 'why=auth', …}. 저녁 실행의 $lines = @( … ) 블록과, 있으면 아침 PC 실행
+    (-MorningDispatch, 2026-12-04)의 $morningLines = @( … ) 블록."""
     block = text[text.index("$lines = @("):text.index("Set-Content -LiteralPath $ErrorFile")]
+    if "$morningLines = @(" in text:
+        block += text[text.index("$morningLines = @("):text.index("Set-Content -LiteralPath $MorningErrorFile")]
     return set(re.findall(r"\b(?:code|why)=\w+", block))
 
 
@@ -158,6 +161,9 @@ class TrapTest(unittest.TestCase):
     def test_ps1_words(self):
         text = "$lines = @(\n \"  code=exit, result: why=auth x\",\n \"  code=dirty, scope or head\"\n)\nSet-Content -LiteralPath $ErrorFile"
         self.assertEqual(ps1_words(text), {"code=exit", "why=auth", "code=dirty"})
+        more = text + "\n$morningLines = @(\n \"  code=gh  x\",\n \"  code=shape y\"\n)\nSet-Content -LiteralPath $MorningErrorFile"
+        self.assertEqual(ps1_words(more), {"code=exit", "why=auth", "code=dirty", "code=gh", "code=shape"})
+        self.assertIn("code=gh", ps1_words(read(PS1)))                           # 지금 스크립트의 아침 블록도 모은다
 
 
 class ReadmeTest(unittest.TestCase):
