@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-03T21:36:33+00:00",
+  "generated_at": "2026-12-03T23:08:22+00:00",
   "notice": "규칙이 바뀐 날 뒤의 금리 변화를 정해 둔 방법(평가 약속)으로 적은 측정 기록이다. 예측이 아니고 투자 판단이나 권유가 아니다.",
   "protocol": {
     "version": 1,
@@ -54,11 +54,11 @@
     "date": "2026-12-03",
     "window": {
       "from": "2021-12-03",
-      "to": "2026-12-02"
+      "to": "2026-12-03"
     },
     "last": {
       "dgs10": "2026-12-02",
-      "t10y2y": "2026-12-02",
+      "t10y2y": "2026-12-03",
       "tp": "2026-11-27"
     },
     "baseline": {
@@ -1433,7 +1433,7 @@
               },
               "t10y2y": {
                 "state": "pending",
-                "start": "2026-12-02",
+                "start": "2026-12-03",
                 "end": null,
                 "change_bp": null,
                 "demeaned_bp": null
@@ -1456,7 +1456,7 @@
               },
               "t10y2y": {
                 "state": "pending",
-                "start": "2026-12-02",
+                "start": "2026-12-03",
                 "end": null,
                 "change_bp": null,
                 "demeaned_bp": null

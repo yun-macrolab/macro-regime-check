@@ -1,1 +1,1 @@
-{"schema":1,"state":"partial","ok":false,"started_at":"2026-12-03T21:38:04+00:00","checked_at":"2026-12-03T21:39:09+00:00","last_success":"2026-11-28T04:01:25+00:00","run_url":"https://github.com/yun-macrolab/macro-regime-check/actions/runs/47208073108","failed":["foreign10","foreign3"]}
+{"schema":1,"state":"partial","ok":false,"started_at":"2026-12-03T23:09:48+00:00","checked_at":"2026-12-03T23:11:49+00:00","last_success":"2026-11-28T04:01:25+00:00","run_url":"https://github.com/yun-macrolab/macro-regime-check/actions/runs/47224195372","failed":["foreign10","foreign3"]}
