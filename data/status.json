@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "checked_at": "2026-12-03T23:11:49+00:00",
+  "checked_at": "2026-12-04T22:29:33+00:00",
   "ok": true,
   "stage": "ok",
   "message": "정상 갱신",
-  "data_date": "2026-12-03",
-  "last_success": "2026-12-03T23:11:49+00:00",
-  "run_url": "https://github.com/yun-macrolab/macro-regime-check/actions/runs/47224195372",
+  "data_date": "2026-12-04",
+  "last_success": "2026-12-04T22:29:33+00:00",
+  "run_url": "https://github.com/yun-macrolab/macro-regime-check/actions/runs/47437938012",
   "refs": {
     "charts": "success",
     "ledger": "success",
@@ -29,8 +29,8 @@
   },
   "run": {
     "event": "workflow_dispatch",
-    "scheduled_for": "2026-12-03T22:17:00+00:00",
-    "started_at": "2026-12-03T23:06:38+00:00",
-    "delay_min": 49
+    "scheduled_for": "2026-12-04T22:17:00+00:00",
+    "started_at": "2026-12-04T22:25:11+00:00",
+    "delay_min": 8
   }
 }
