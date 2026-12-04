@@ -269,7 +269,29 @@ try {
     $code = 1
 }
 
-# Valuation-house weekly reports - a separate step with its own try/catch, FIRST: the other two publishers' syncs do
+# Foreign net futures flows (KRX 3y/10y) - a separate step with its own try/catch, FIRST of all: KRX refuses the GitHub
+# runners (403), so this PC fetches the two series and publishes data/foreign_flows.json only (2026-12-04). The other
+# publishers' syncs do not know that file, while its own sync undoes the leftovers of all four, and it restores its file
+# whenever it stops. It asks KRX only when a new trading day is due. It never touches $code or the error file and is
+# skipped quietly while the folder does not hold the script yet. Its result goes to foreign-push.log only.
+try {
+    if ($ready) {
+        $fx = Join-Path $repo "scripts\foreign_push.py"
+        if (Test-Path -LiteralPath $fx) {
+            $fxArgs = @("-X", "utf8", ('"{0}"' -f $fx), "--repo-dir", ('"{0}"' -f $repo))
+            $x = Start-Process -FilePath $py -ArgumentList $fxArgs -WindowStyle Hidden -PassThru
+            if (-not $x.WaitForExit(900000)) {
+                # 15 minutes: stop it and put its file back, so the next steps do not find the folder dirty
+                Stop-Process -Id $x.Id -Force -ErrorAction SilentlyContinue
+                $t = Start-Process -FilePath $py -ArgumentList ($fxArgs + @("--tidy")) -WindowStyle Hidden -PassThru
+                if (-not $t.WaitForExit(120000)) { Stop-Process -Id $t.Id -Force -ErrorAction SilentlyContinue }
+            }
+        }
+    }
+} catch {
+}
+
+# Valuation-house weekly reports - a separate step with its own try/catch, right after the foreign flows step: the other two publishers' syncs do
 # not know data/fi_weekly.json, while its own sync undoes the leftovers of all three. It never touches $code or the
 # error file and is skipped quietly while the folder does not hold the script yet. Its result goes to fi-weekly.log only.
 try {

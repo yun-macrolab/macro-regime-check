@@ -11,7 +11,7 @@
     진짜 스크립트를 자식 과정으로 한 번 돌려(cwd = 임시 저장소) 출력에 짧은 sha · 경로만 실리는지도 본다.
   - 목록이 맞는지: data/는 기본 보호이고 HAND · OPERATOR_BUILT만 빠진다(두 목록은 실제 추적 파일이고 겹치지 않는다).
     KNOWN_GENERATED를 두 워크플로의 봇 커밋 'git add' 줄(지금은 'git add data' — 폴더 전체), 이 저장소의 봇(github-actions)
-    커밋이 바꾼 data/ 경로, 세 게시기(people_push · picks_push · fi_weekly)의 PATH 상수(= PUBLISHER) · 'data:' 메시지 ·
+    커밋이 바꾼 data/ 경로, 네 게시기(people_push · picks_push · fi_weekly · foreign_push)의 PATH 상수(= PUBLISHER) · 'data:' 메시지 ·
     HEAD:main refspec과 대조한다. 봇이 새 파일을 처음 커밋해도 CI check 잡이 깨지지 않게 '목록에 정확히 하나'는 요구하지 않는다.
   - .githooks/pre-push가 가드를 check_blind보다 먼저(cd 바로 뒤에) 부르는지.
 왜:  가드가 PC 게시기를 막으면 매일 게시가 멈추고, 목록이 낡으면 새 생성 파일의 손편집이 표시 없이 지나간다.
@@ -146,7 +146,7 @@ class RefRuleTest(GuardCase):
 
 class GeneratedRuleTest(GuardCase):
     def test_publisher_data_commits_pass(self):
-        for path in ("data/digest_picks.json", "data/people_remarks.json", "data/fi_weekly.json"):
+        for path in ("data/digest_picks.json", "data/people_remarks.json", "data/fi_weekly.json", "data/foreign_flows.json"):
             self.r.commit(f"data: 2026-11-28 {path}", {path: "{\"v\": 1}\n"})
         self.assertEqual(self.push_main(), (0, ""))
 
@@ -414,12 +414,14 @@ class GeneratedListTest(unittest.TestCase):
 
     def test_publisher_constants(self):
         files = {"scripts/people_push.py": const("scripts/people_push.py", "PATH").value,
-                 "scripts/fi_weekly.py": const("scripts/fi_weekly.py", "PATH").value}
+                 "scripts/fi_weekly.py": const("scripts/fi_weekly.py", "PATH").value,
+                 "scripts/foreign_push.py": const("scripts/foreign_push.py", "PATH").value}
         picks = const("scripts/evening/picks_push.py", "PATH")
         self.assertEqual(ast.unparse(picks), "'data/' + K.FILE")
         files["scripts/evening/picks_push.py"] = "data/" + const("scripts/evening/digest_picks.py", "FILE").value
-        self.assertEqual(sorted(files.values()), ["data/digest_picks.json", "data/fi_weekly.json", "data/people_remarks.json"])
-        self.assertEqual(sorted(files.values()), sorted(G.PUBLISHER))             # 'data:' 예외가 열린 파일 = 세 게시기의 PATH
+        self.assertEqual(sorted(files.values()), ["data/digest_picks.json", "data/fi_weekly.json", "data/foreign_flows.json",
+                                                 "data/people_remarks.json"])
+        self.assertEqual(sorted(files.values()), sorted(G.PUBLISHER))             # 'data:' 예외가 열린 파일 = 네 게시기의 PATH
         for script, path in files.items():
             with self.subTest(script=script):
                 self.assertTrue(G.is_known_generated(path) and G.is_generated(path), f"{script}의 PATH {path}가 KNOWN_GENERATED에 없다")

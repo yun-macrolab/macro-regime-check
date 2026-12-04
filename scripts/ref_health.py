@@ -26,9 +26,12 @@ PC 층 나이 (2026-11-29 — PC에서만 도는 세 층은 멈춰도 공개 · 
   remarks   data/people_remarks.json의 asof — 게시기(people_push)가 내용이 같아도 5~7일마다 새로 적는다. 나이 ≥ 10일이면 멈춤(stale)
   fiweekly  data/fi_weekly.json의 asof — 새 호를 실은 날(주 한 번, 게시기가 파일을 통째로 쓴 날 · 호의 게시일 이후).
             호가 하나도 없으면(두 출처 모두 내림) 보지 않는다. 나이 ≥ 21일이면 stale
+  foreign   data/foreign_flows.json의 asof — 외국인 국채선물 순매수(2026-12-04 KRX가 GitHub 러너를 403으로 막아 PC로 옮김). 게시기
+            (foreign_push)가 KRX에서 받아 올린 날이고, 받은 값이 같아도 3일(TOUCH_DAYS)마다 새로 적는다. 나이 ≥ 7일이면 stale
+            (korea_market의 외국인 묶음 신선도와 같은 7일 — 그쪽은 마지막 행 날짜로 korea 묶음 실패를 낸다)
   picks     data/digest_picks.json의 date가 data/digest.json의 date보다 평일 판 PICKS_LAG(2)개 넘게 뒤(behind). '문턱에 닿은 날' =
             AI 판 다음의 PICKS_LAG + 1번째 평일 — 그날을 since로, 문턱 0일로 같은 규칙(judge)에 넣는다. 일수는 AI 판부터 센다
-  셋 다 파일이 없으면 보지 않는다(그 층을 내린 것). 꼴이 어긋나면 읽지 못한 파일로 표에만 남긴다. 판정 규칙(문턱 첫 예약 · 월요일 요약)은
+  넷 다 파일이 없으면 보지 않는다(그 층을 내린 것). 꼴이 어긋나면 읽지 못한 파일로 표에만 남긴다. 판정 규칙(문턱 첫 예약 · 월요일 요약)은
   참고 카드와 같고, 출력도 같은 칸(ref_alert · ref_summary)에 <층>:<코드>:<일수>d 로 합친다(새 출력 칸 없음).
 
 한국 시장 묶음 (2026-12-04 — 외국인 순매수 3·10년이 11-28부터 KRX의 403으로 못 받는 동안, 묶음 하나의 실패가 예약마다 같은 메일을
@@ -105,7 +108,8 @@ KEY_RE = re.compile(r"[A-Za-z0-9_]{1,40}")
 CODE_RE = re.compile(r"[a-z_]{1,20}")
 DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 # PC 층(머리말) — 층 이름: (파일, 문턱 일수). picks는 평일 판 수로 센다(PICKS_LAG)
-LAYERS = {"remarks": ("people_remarks.json", 10), "fiweekly": ("fi_weekly.json", 21), "picks": ("digest_picks.json", 0)}
+LAYERS = {"remarks": ("people_remarks.json", 10), "fiweekly": ("fi_weekly.json", 21), "foreign": ("foreign_flows.json", 7),
+          "picks": ("digest_picks.json", 0)}
 PICKS_LAG = 2                                        # AI 요약 층이 규칙판보다 이만큼(평일 판)까지 뒤처지는 것은 둔다
 
 
@@ -233,7 +237,7 @@ def layer_rows(data):
     """(rows, broken) — PC 층(LAYERS)마다 멈춘 것으로 볼 줄. rows의 꼴은 scan과 같고 item이 None(층 — 칸이 없다), shown은 일수를 셀 날."""
     rows, broken = [], []
     docs = {name: _read(os.path.join(data, f)) for name, (f, _) in LAYERS.items()}
-    for name in ("remarks", "fiweekly"):
+    for name in ("remarks", "fiweekly", "foreign"):
         doc = docs[name]
         if doc is None or (name == "fiweekly" and doc and doc.get("reports") == []):
             continue                                 # 층을 내렸다(파일 없음 · 두 출처 모두 내림)

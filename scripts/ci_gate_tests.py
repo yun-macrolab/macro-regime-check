@@ -42,7 +42,7 @@ UPDATE_JOB = "update"
 # 핵심 — update 잡이 돌리는 모듈을 import하는 테스트(규칙) + CORE_WHY
 CORE = (
     "test_agents_md.py", "test_ai_invest_fetch.py", "test_cds_fetch.py", "test_check_blind.py", "test_ci_gate.py", "test_ci_gate_tests.py",
-    "test_claude_guard.py", "test_credit_fetch.py", "test_fedbs_fetch.py", "test_gate_isolation.py", "test_korea_issuance.py",
+    "test_claude_guard.py", "test_credit_fetch.py", "test_fedbs_fetch.py", "test_foreign_push.py", "test_gate_isolation.py", "test_korea_issuance.py",
     "test_korea_market.py", "test_korea_msb.py", "test_korea_reliability.py", "test_ktb_fetch.py", "test_ledger_build.py",
     "test_liquidity_fetch.py", "test_lp_fetch.py", "test_macro_fetch.py", "test_maintenance_check.py", "test_notes_build.py",
     "test_oil_fetch.py", "test_ois_fetch.py", "test_prepush_guard.py", "test_ref_health.py", "test_regime.py",

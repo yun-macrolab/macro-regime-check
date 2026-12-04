@@ -212,7 +212,7 @@ class OfferingIsolationTests(unittest.TestCase):
     def test_skips_reach_actions_log_as_warning_only(self):
         two = b'<a href="/fileSrc/portal/ab/2/cd.pdf">a</a><a href="/fileSrc/portal/ab/2/ef.pdf">b</a>'
         fetch, build = board(views={"2": two}), k.build
-        with tempfile.TemporaryDirectory() as folder, patch.object(k, "build", lambda old, now: build(old, now, fetch)), \
+        with tempfile.TemporaryDirectory() as folder, patch.object(k, "build", lambda old, now, **kw: build(old, now, fetch, **kw)), \
                 patch.object(k, "parse_offering", lambda raw, i, c, t: k.parse_offering_text(raw.decode(), i, c, t)), \
                 patch("builtins.print") as out:
             code = k.main(["--out", folder])

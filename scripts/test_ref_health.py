@@ -368,6 +368,22 @@ class LayerTest(Case):
         self.assertEqual(out["ref_alert"], "0")
         self.assertNotIn("fiweekly", table)
 
+    def test_foreign_flows_stop_after_seven_days(self):
+        # 외국인 순매수(2026-12-04 PC 층으로 옮김) — 게시기가 KRX에서 받아 올린 날(asof). 7일째 예약에 한 번, 그 뒤는 표와 월요일 요약
+        self.assertEqual(H.LAYERS["foreign"], ("foreign_flows.json", 7))
+        got = {}
+        for days in (0, 3, 6, 7, 8, 30):
+            self.put("foreign_flows.json", {"schema": 1, "asof": ago(days), "foreign3": [[ago(days), 1]], "foreign10": [[ago(days), 2]]})
+            got[days] = self.run_main()[0]["ref_summary"]
+        self.assertEqual(got, {0: "", 3: "", 6: "", 7: "foreign:stale:7d", 8: "", 30: ""})
+        self.assertEqual(self.run_main(now=MONDAY)[0]["ref_summary"].split()[-1].split(":")[:2], ["foreign", "stale"])
+        self.raw("foreign_flows.json", "{broken")
+        out, text, _ = self.run_main()
+        self.assertEqual(out["ref_alert"], "0")
+        self.assertIn("::warning::PC 층 파일을 읽지 못함: foreign", text)
+        os.remove(os.path.join(self.data, "foreign_flows.json"))                   # 파일이 없으면(첫 PC 실행 전 · 칸을 내림) 보지 않는다
+        self.assertNotIn("foreign", self.run_main()[2])
+
     def test_ai_layer_behind_by_more_than_two_weekday_editions(self):
         # NOW = 목 11-26 예약. 규칙판은 그날 판, AI 판이 월 11-23이면 화 · 수 · 목 셋째 판에서 처음 닿는다(그 예약에 한 번)
         self.put("digest.json", {"schema": 1, "date": "2026-11-26"})

@@ -8,7 +8,7 @@
                       생성 자료(data/ 아래 전부 — 손으로 쓰는 HAND와 운영자가 만드는 OPERATOR_BUILT만 뺀다. 목록에 없는
                       새 파일도 기본으로 보호한다)가 있으면 커밋 메시지 트레일러
                       'Data-Regenerated-By: <어느 스크립트로 다시 만들었는지>'를 요구한다.
-                      예외: 제목이 'data:'로 시작하고 바꾼 파일이 모두 PUBLISHER(PC 게시기 셋이 쓰는 파일) 가운데 있는 커밋.
+                      예외: 제목이 'data:'로 시작하고 바꾼 파일이 모두 PUBLISHER(PC 게시기 넷이 쓰는 파일) 가운데 있는 커밋.
                       봇(github-actions) 커밋은 CI에서 이 훅 없이 push하므로 예외가 필요 없다 — 'data:' 제목으로
                       data/public.json 같은 다른 생성 자료를 손으로 고치면 트레일러를 요구한다.
   규칙 3 (공유 파일)  새 커밋이 SHARED(비공개 저장소와 해시로 묶인 파일과 그 해시 테스트)를 바꾸면 트레일러 'Shared-Sync: <값>'을 요구한다.
@@ -19,14 +19,14 @@
 왜:  data/의 숫자·성공 표시를 손으로 고쳐 정상처럼 만드는 일을 '표시 없이는' 못 하게 하고(정당한 재생성 — 새 카드 첫 자료,
      고지 형식 변경 뒤 다시 만든 공개본 — 은 트레일러 한 줄로 지나간다), main 말고 다른 가지가 원격에 올라가지 않게 하고,
      해시로 묶인 공유 파일이 몰래 바뀌지 않게 한다. 이 훅은 운영자 PC의 게시 전용 폴더에서도 돈다 — PC 게시기
-     (people_push·picks_push·fi_weekly)는 'data: …' 커밋 하나·PUBLISHER 파일 하나를 HEAD:main으로 올리므로 그대로 지나가고,
+     (people_push·picks_push·fi_weekly·foreign_push)는 'data: …' 커밋 하나·PUBLISHER 파일 하나를 HEAD:main으로 올리므로 그대로 지나가고,
      git 명령 몇 개(1초 안)라 게시기의 git push 120초 제한에 닿지 않는다.
 보호 범위: data/ 아래는 기본 보호다(목록이 낡아도 보호가 풀리지 않고, 봇이 새 파일을 처음 커밋해도 CI 테스트가 깨지지 않는다).
   빼는 것은 HAND(손으로 쓴다 — 만드는 스크립트가 없다)와 OPERATOR_BUILT(운영자가 PC에서 스크립트로 만들어 손으로 커밋한다
   — 자동화가 쓰지 않는다) 둘뿐이다. 새 손 관리 파일을 만들면 첫 push에서 이 훅이 알려 주므로 HAND에 넣는다.
   KNOWN_GENERATED는 자동화가 쓴다고 확인한 목록(판정에는 쓰지 않는다 — 기록용): 두 워크플로(daily.yml·evening.yml)의 봇 커밋은
   'git add data'(폴더 전체)라, 봇(github-actions) 커밋이 실제로 바꾼 data/ 경로(git log로 확인) + 아직 봇 커밋이 없는
-  새 카드의 산출물(tic·macro) + 세 게시기의 PATH 상수(PUBLISHER). scripts/test_prepush_guard.py가 워크플로의 git add 줄,
+  새 카드의 산출물(tic·macro) + 네 게시기의 PATH 상수(PUBLISHER). scripts/test_prepush_guard.py가 워크플로의 git add 줄,
   봇 커밋 기록, 게시기 상수와 대조한다.
 출력: 표준오류에 커밋 sha(짧게)·파일 경로·규칙 설명만 싣는다. git 오류 원문은 싣지 않는다.
 사용법: .githooks/pre-push가 부른다 — 손으로 확인하려면
@@ -60,9 +60,10 @@ KNOWN_GENERATED = (
     "data/digest_picks.json",                    # scripts/evening/picks_push.py
     "data/people_remarks.json",                  # scripts/people_push.py
     "data/fi_weekly.json",                       # scripts/fi_weekly.py
+    "data/foreign_flows.json",                   # scripts/foreign_push.py (2026-12-04 — KRX가 GitHub 러너를 403으로 막아 PC로 옮김)
 )
-# PC 게시기 셋이 쓰는 파일 — 'data:' 제목으로 이것만 바꾼 커밋이 규칙 2의 유일한 예외다(테스트가 세 게시기의 PATH와 대조)
-PUBLISHER = ("data/digest_picks.json", "data/people_remarks.json", "data/fi_weekly.json")
+# PC 게시기 넷이 쓰는 파일 — 'data:' 제목으로 이것만 바꾼 커밋이 규칙 2의 유일한 예외다(테스트가 네 게시기의 PATH와 대조)
+PUBLISHER = ("data/digest_picks.json", "data/people_remarks.json", "data/fi_weekly.json", "data/foreign_flows.json")
 # 기본 보호에서 빼는 data/ 파일 둘(KNOWN_GENERATED와 겹치지 않는다 — 테스트가 본다)
 HAND = ("data/calendar.json", "data/sources.json", "data/digest_overrides.json")   # 사람이 손으로 쓴다 — 만드는 스크립트가 없다
 OPERATOR_BUILT = ("data/notes.json",           # scripts/notes_build.py(notes/*.md → 손으로 돌림, test_notes_build가 다시 만들어 비교)

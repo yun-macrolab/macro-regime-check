@@ -2,7 +2,8 @@
 """Korean market learning data. Public downloads only; no credentials or personal files.
 
 BOK snapshot XLSX (3 charts), KRX public KTB statistics (3y/10y foreign net
-contracts, spread trades included), Treasury auction calendar/results, and the
+contracts, spread trades included — since 2026-12-04 fetched on the operator PC by foreign_push.py, because KRX refuses
+GitHub runners with 403; this script only reads data/foreign_flows.json), Treasury auction calendar/results, and the
 monthly KTB issuance plans / buyback·exchange results (korea_issuance.py), and Bank of Korea
 monetary stabilization bond (통화안정증권) competitive auction results (korea_msb.py).
 Only allowlisted numeric fields, dates and fixed labels leave the parsers.
@@ -36,7 +37,6 @@ BOK = "https://snapshot.bok.or.kr"
 KTB = "https://ktb.mofe.go.kr"
 RESULTS = "https://mofe.go.kr/st/fnancstats/ktb50201.do?bbsId=MOSFBBS_000000000049&menuNo=6050300"
 DETAIL = "https://mofe.go.kr/st/fnancstats/updateTbFnancstatsView.do"
-FLOW_URL = "https://kasp.krx.co.kr/ktbasp/ktb/ktb40302_table.jsp"
 OFFER_LIST = KTB + "/isuNdReprchsPblanc.do"
 BOK_PORTAL = "https://www.bok.or.kr"
 LIMIT = 5_000_000
@@ -97,12 +97,6 @@ class PublicFetcher:
         remaining = min(self.deadline, self.feed_deadline) - self.clock()
         if remaining <= 0: raise FeedError("timeout")
         return remaining
-
-    def flow(self, url, data):
-        """외국인 순매수(KRX) 요청 — 최대 3번(2초→4초 간격), 5xx·429·접속 오류만 다시 한다. 403·404 등 4xx는 바로 실패.
-        머리글은 urllib 기본 그대로 — 식별 UA를 달면 KRX가 403을 낸다(2026-12-03 실측)."""
-        return self(url, data, attempts=3, delay=2,
-                    retry=lambda code: code == 429 or 500 <= code <= 599)
 
     def __call__(self, url, data=None, attempts=2, delay=1, retry=lambda code: code in (408, 429, 500, 502, 503, 504)):
         body = urllib.parse.urlencode(data).encode() if data is not None else None
@@ -285,6 +279,56 @@ def parse_flows(raw, today):
         out[d.isoformat()] = values[idx-1]
     if not out: raise ValueError("no flow rows")
     return sorted([[d, v] for d, v in out.items()])
+
+
+# 외국인 순매수 파일 — PC 게시기(scripts/foreign_push.py)가 KRX에서 받아 올리고, 이 스크립트(GitHub)는 읽기만 한다(2026-12-04).
+# KRX는 GitHub 러너의 요청에 403을 낸다. 쓰는 쪽이 하나씩이라(korea.json은 GitHub, foreign_flows.json은 PC) 서로 덮어쓰지 않는다.
+FLOWS_FILE = "foreign_flows.json"
+FLOW_KEYS = ("schema", "asof", "foreign3", "foreign10")
+FLOWS_MAX_BYTES = 64 * 1024
+FLOWS_MAX_ROWS = 400          # 한 번에 받는 창이 100일(평일 약 70행) — 넉넉히
+FLOW_ABS_MAX = 10_000_000     # parse_flows와 같은 범위
+_ISO_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
+
+
+def _iso_day(value):
+    if type(value) is not str or not _ISO_DAY.fullmatch(value): raise ValueError("flow date")
+    return dt.date.fromisoformat(value)
+
+
+def check_flows(doc, today):
+    """data/foreign_flows.json의 꼴 — {"schema":1,"asof":날짜,"foreign3":[[날짜,계약수]…],"foreign10":[…]}. 맞으면 doc, 아니면 ValueError.
+    행은 날짜가 엄격히 오르고, 계약수는 정수(bool 아님)·FLOW_ABS_MAX 안, 날짜는 asof를 넘지 않고 asof는 today+1일을 넘지 않는다.
+    게시기(foreign_push.py)도 올리기 전에 이 함수로 본다 — 두 쪽이 같은 규칙을 쓰게."""
+    if type(doc) is not dict or sorted(doc) != sorted(FLOW_KEYS) or type(doc["schema"]) is not int or doc["schema"] != 1:
+        raise ValueError("flow file shape")
+    asof = _iso_day(doc["asof"])
+    if asof > today + dt.timedelta(days=1): raise ValueError("flow file from the future")
+    for key in FLOW_KEYS[2:]:
+        rows = doc[key]
+        if type(rows) is not list or not 1 <= len(rows) <= FLOWS_MAX_ROWS: raise ValueError("flow rows")
+        prev = None
+        for r in rows:
+            if type(r) is not list or len(r) != 2 or type(r[1]) is not int or abs(r[1]) > FLOW_ABS_MAX:
+                raise ValueError("flow row")
+            d = _iso_day(r[0])
+            if d > asof or (prev is not None and d <= prev): raise ValueError("flow row order")
+            prev = d
+    return doc
+
+
+def read_flows(path, key, today):
+    """foreign3 · foreign10 묶음 — PC가 올린 파일에서 그 칸의 행을 읽는다(요청 없음). 파일이 없거나(path None 포함) 꼴이 어긋나면
+    FeedError("unavailable") — 직전 값 유지는 build의 run()이 그대로 한다. 신선도(7일 stale · regressed)는 validate_freshness가 본다."""
+    if path is None: raise FeedError("unavailable")
+    try:
+        with open(path, "rb") as f:
+            raw = f.read(FLOWS_MAX_BYTES + 1)
+        if len(raw) > FLOWS_MAX_BYTES: raise ValueError("oversized flow file")
+        doc = check_flows(json.loads(raw.decode("utf-8")), today)
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
+        raise FeedError("unavailable") from None
+    return [list(r) for r in doc[key]]
 
 
 def parse_calendar(raw, today=None):
@@ -472,7 +516,8 @@ def validate_freshness(name, payload, previous, today):
         if old_points and points[-1][0] < old_points[-1][0]: raise FeedError("regressed")
 
 
-def build(old, now, fetch=None):
+def build(old, now, fetch=None, flows=None):
+    """flows = data/foreign_flows.json의 경로(main이 --out 폴더의 것을 넘긴다). None이면 외국인 두 묶음은 unavailable(직전 값 유지)."""
     fetch = PublicFetcher() if fetch is None else fetch
     today = now.astimezone(KST).date(); stamp = now.isoformat(timespec="seconds")
     feeds = {}; previous = old.get("feeds", {}) if old.get("schema") == 1 else {}
@@ -489,10 +534,8 @@ def build(old, now, fetch=None):
             print(f"[korea_market] {name}: {describe(e)}")
     for name, (chart_id, specs) in CHARTS.items():
         run(name, lambda chart_id=chart_id, specs=specs: parse_bok(fetch(BOK+f"/api/chart/exportChart?chart_id={chart_id}"), specs, today))
-    for key, code in (("foreign3", "KRDRVFUBM3"), ("foreign10", "KRDRVFUBMA")):
-        run(key, lambda code=code: parse_flows(getattr(fetch, "flow", fetch)(FLOW_URL, {
-            "fr_work_dt": (today-dt.timedelta(days=100)).strftime("%Y%m%d"), "to_work_dt": today.strftime("%Y%m%d"),
-            "isu_cd": code, "date_sch_type": "dd", "prt_check": "SUN", "prt_type": "VL", "spread_tp": "1"}), today))
+    for key in ("foreign3", "foreign10"):      # KRX 요청 없음 — PC 게시기가 올린 파일만 읽는다(머리말)
+        run(key, lambda key=key: read_flows(flows, key, today))
     run("calendar", lambda: parse_calendar(fetch(KTB+"/mnbyIsuCldr.do"), today))
     def notices(name, links, read, retain_transient=False):
         """공고마다 따로 읽는다 — 한 건의 양식이 달라도 나머지는 갱신한다(발행공고 2026-10-14, 입찰 결과 2026-10-26).
@@ -631,7 +674,7 @@ def main(argv=None):
         except FileNotFoundError: old = {}
         if not isinstance(old, dict) or (old and (old.get("schema") != 1 or not isinstance(old.get("feeds"), dict))):
             raise ValueError("invalid previous snapshot")
-        data = build(old, dt.datetime.now(UTC)); out.mkdir(parents=True, exist_ok=True)
+        data = build(old, dt.datetime.now(UTC), flows=out/FLOWS_FILE); out.mkdir(parents=True, exist_ok=True)
         atomic_json(path, data)
     except Exception as exc:
         print(f"[korea_market] snapshot not replaced: {type(exc).__name__}")

@@ -2,7 +2,7 @@
 
 알림 메일이나 실행 요약의 경고를 받았을 때, 운영자가 자리를 비울 때, PC를 다시 꾸리거나 잃었을 때 보는 문서입니다(2026-11-29 감사 runbook-1).
 README의 해당 절, 두 워크플로(`.github/workflows/daily.yml` · `evening.yml`)의 알림 문구, `scripts/evening/Evening-Summary.ps1`의 오류 안내문,
-`evening_llm.py` · `people_push.py` · `fi_weekly.py` · `picks_push.py` · `prepush_guard.py` · `claude_guard.py` 머리말을 읽고 지금 코드에 맞춰 적었습니다.
+`evening_llm.py` · `people_push.py` · `fi_weekly.py` · `foreign_push.py` · `picks_push.py` · `prepush_guard.py` · `claude_guard.py` 머리말을 읽고 지금 코드에 맞춰 적었습니다.
 코드에서 확인하지 못한 것은 **확인 필요**로 남깁니다. 두 워크플로의 `::error::` · `::warning::` 문구와 오류 안내문의 `code=` · `why=` 낱말이
 아래 표에 모두 있는지는 `scripts/test_runbook.py`가 봅니다 — 문구를 바꾸면 이 표도 같은 커밋에서 고칩니다.
 
@@ -21,9 +21,9 @@ README의 해당 절, 두 워크플로(`.github/workflows/daily.yml` · `evening
 | 그래프 자료 생성 실패 | 메일 | alert 잡 | `render_charts.py` 실패. 직전 그래프와 기준일 안내가 남는다(판정은 멀쩡) | `scripts/render_charts.py` | update 잡 '그래프 자료 만들기' 로그 · `python -X utf8 scripts/test_render_charts.py` |
 | 국고채 참고 자료 수신 실패 | 메일 | alert 잡 | 텔레그램 공개 채널의 일일동향 글을 못 읽었다(채널 글 형식이 바뀌었을 수 있다). 직전 값과 그 날짜가 남는다 | `scripts/ktb_fetch.py` | update 잡 '국고채 참고 자료 받기' 로그 · `python -X utf8 scripts/test_ktb_fetch.py` |
 | 한국 시장 자료 수신 실패 | 메일 | alert 잡 | `data/korea-status.json`의 `state`가 `failure` — 12개 묶음이 모두 실패했거나, 수집이 시간 초과 · 오류로 끝나 이번 실행의 새 스냅샷이 아니다(2026-12-04부터 이것만 그날 메일 — 일부 묶음 실패는 아래 경고 줄과 '참고 카드가 오래 받지 못했거나…'). 화면은 마지막 성공 자료와 날짜 | `scripts/korea_market.py` · `korea_issuance.py` · `korea_msb.py` · `korea_status.py` | `korea-status.json`의 `state` · `last_success`, '한국 시장 학습 자료 받기' 로그 · `python -X utf8 scripts/test_korea_market.py` |
-| 한국 시장 묶음 일부 수신 실패 | 경고 | update 잡 '한국 시장 갱신 종료 기록' 단계 | `state`가 `partial` — 일부 묶음만 실패(실패 묶음에만 화면 경고). 짧은 실패는 이것뿐이고, 오래가면 참고 카드 점검이 `korea.<묶음>:<사유>:<일수>d`로 메일(실패한 예약 3번째 · 형식 사유는 첫 실패 · 월요일 요약). 2026-11-28~ 외국인 순매수 3·10년(`foreign3` · `foreign10`)이 KRX의 HTTP 403(러너 IP 차단으로 보임)으로 `unavailable` | 형식 사유(`unreadable_notices` · `regressed` · `empty_or_duplicate`)면 그 묶음의 파서(`korea_market.py` · `korea_issuance.py` · `korea_msb.py`). `unavailable` · `timeout`은 대개 출처 쪽 | `data/korea.json`의 묶음별 `reason` · `last_success` · 실행 요약의 '참고 카드 · PC 층 수신 상태' 표 |
+| 한국 시장 묶음 일부 수신 실패 | 경고 | update 잡 '한국 시장 갱신 종료 기록' 단계 | `state`가 `partial` — 일부 묶음만 실패(실패 묶음에만 화면 경고). 짧은 실패는 이것뿐이고, 오래가면 참고 카드 점검이 `korea.<묶음>:<사유>:<일수>d`로 메일(실패한 예약 3번째 · 형식 사유는 첫 실패 · 월요일 요약). 외국인 순매수 3·10년(`foreign3` · `foreign10`)은 2026-12-04부터 GitHub가 KRX를 부르지 않고(러너 IP에 403) PC 층이 올린 `data/foreign_flows.json`만 읽는다 — 파일이 없거나 꼴이 어긋나면 `unavailable`, PC가 멈춰 마지막 행이 7일 넘게 묵으면 `stale`(PC 쪽은 `foreign-push.log`, 1-4) | 형식 사유(`unreadable_notices` · `regressed` · `empty_or_duplicate`)면 그 묶음의 파서(`korea_market.py` · `korea_issuance.py` · `korea_msb.py`). `unavailable` · `timeout`은 대개 출처 쪽 | `data/korea.json`의 묶음별 `reason` · `last_success` · 실행 요약의 '참고 카드 · PC 층 수신 상태' 표 |
 | 봇 커밋 뒤 실자료 테스트 실패 | 메일 | alert 잡 | 커밋·배포는 이미 끝났다. 새 `data/`가 `RealDataTest`(장부 · 연표 · TIC)의 기대와 어긋남 — 테스트의 기대가 낡은 경우가 먼저다(2026-11-20 사례는 오탐) | 테스트(`scripts/test_ledger_build.py` · `test_timeline_build.py` · `test_tic_fetch.py`)나, 정말 틀렸으면 그 자료를 만든 수집기 | update 잡 '실자료 테스트' 로그 · `cd scripts && python -m unittest test_ledger_build.RealDataTest test_timeline_build.RealDataTest test_tic_fetch.RealDataTest` |
-| 참고 카드가 오래 받지 못했거나 PC 층이 멈춤 | 메일(예약 실행 · PC가 건 실행만 — 문턱 첫 예약 · 설정 사유 첫 예약 · 월요일 요약) | alert 잡 | `카드.칸:사유:일수d` = 참고 카드 칸이 일간·주간 7일 · 월간·분기 40일 넘게 못 받음. `korea.<묶음>:<사유>:<일수>d` = 한국 시장 묶음이 실패한 예약 3번째(형식 사유는 첫 실패 — 일수는 마지막 성공부터). `층:코드:일수d` = PC 층 멈춤: `remarks` 10일 · `fiweekly` 21일 · `picks` 평일 2판 넘게 뒤. `no_ua` = SEC 연락처 비밀값 없음 | 카드는 `scripts/<카드>_fetch.py`(짝 모듈이면 운영자가 비공개 쪽과 함께), 한국 묶음은 위 줄, `no_ua`는 Secret `SEC_USER_AGENT`, 층은 PC(1-4) | update 잡 실행 요약의 '참고 카드 · PC 층 수신 상태' 표 · 그 카드 단계 로그. 층은 PC의 `people-push.log` · `fi-weekly.log` · `evening-summary.log`와 예약 작업 |
+| 참고 카드가 오래 받지 못했거나 PC 층이 멈춤 | 메일(예약 실행 · PC가 건 실행만 — 문턱 첫 예약 · 설정 사유 첫 예약 · 월요일 요약) | alert 잡 | `카드.칸:사유:일수d` = 참고 카드 칸이 일간·주간 7일 · 월간·분기 40일 넘게 못 받음. `korea.<묶음>:<사유>:<일수>d` = 한국 시장 묶음이 실패한 예약 3번째(형식 사유는 첫 실패 — 일수는 마지막 성공부터). `층:코드:일수d` = PC 층 멈춤: `remarks` 10일 · `fiweekly` 21일 · `foreign` 7일 · `picks` 평일 2판 넘게 뒤. `no_ua` = SEC 연락처 비밀값 없음 | 카드는 `scripts/<카드>_fetch.py`(짝 모듈이면 운영자가 비공개 쪽과 함께), 한국 묶음은 위 줄, `no_ua`는 Secret `SEC_USER_AGENT`, 층은 PC(1-4) | update 잡 실행 요약의 '참고 카드 · PC 층 수신 상태' 표 · 그 카드 단계 로그. 층은 PC의 `people-push.log` · `fi-weekly.log` · `foreign-push.log` · `evening-summary.log`와 예약 작업 |
 | 잡무 달력의 작업이 기한을 14일 넘김 | 메일(예약 실행 · PC가 건 실행만 — 기한 + 14일 첫 예약 · 월요일) | alert 잡 | `docs/maintenance.json`의 작업이 기한을 14일 넘게 지났다(`작업id:일수d`) | 작업의 `files` | update 잡 실행 요약 '잡무 달력' 표 · `python -X utf8 scripts/maintenance_check.py`. 끝낸 반복 작업은 `due`를 다음 기한으로 |
 | 예약 실행이 18시간 넘게 늦었다 | 메일(예약 실행 · PC가 건 실행만 — 그 슬롯에 한 번) | alert 잡 | `data/status.json`의 `run.delay_min` ≥ 1,080(`write_status.LATE_MIN`) — 이 실행이 슬롯(UTC 월~금 22:17)보다 18시간 넘게 늦게 시작했다. 판은 이 실행이 냈다. PC의 아침 실행이 먼저 걸었으면 늦은 예약 실행은 check에서 건너뛰어 이 메일이 없다 | 대개 없음(GitHub 쪽). PC 아침 작업(`MacroMorningDispatch`)이 돌았는지 | PC의 `morning-dispatch.log`(1-4) · `git log -p data/status.json`의 `run` |
 | 나머지 테스트 | 메일 | alert 잡 | tests 잡(화면 · README · 인물 · 운영 문서 · node 그리기) 실패 → 배포만 건너뜀(사이트는 직전 판). 예약·수동 실행이면 판정 · 상태 · `data/` 봇 커밋은 그대로 됐다 | 깨진 테스트가 가리키는 곳 | tests 잡 로그 · `python -X utf8 scripts/run_checks.py` → 고쳐 push하면 그 push 실행이 배포 |
@@ -73,7 +73,7 @@ README의 해당 절, 두 워크플로(`.github/workflows/daily.yml` · `evening
 `daily.yml`을 `source=pc`로 건다(예약 실행과 같은 알림 규칙 · 늦게 온 예약 실행은 check에서 건너뜀). 한 실행에 한 줄 `morning-dispatch.log`,
 종료코드가 0이 아니면 `morning-dispatch-error.txt`(성공하면 지워진다) — 종료코드 0 have · dispatched / 2 gh · shape / 1 예상하지 못한 실패.
 
-로그는 `%USERPROFILE%\.macro-notes\`의 `evening-summary.log`(저녁 AI 요약 — make 줄) · `people-push.log`(연준 인물 발언) · `fi-weekly.log`(평가사).
+로그는 `%USERPROFILE%\.macro-notes\`의 `evening-summary.log`(저녁 AI 요약 — make 줄) · `people-push.log`(연준 인물 발언) · `fi-weekly.log`(평가사) · `foreign-push.log`(외국인 순매수 — 저녁 작업의 첫 단계).
 실패하면 `evening-summary-error.txt`가 남고(성공하면 지워진다) 아래 낱말로 나뉩니다. 종료코드 0 올렸거나 할 일 없음 · 2 요약 층을 못 냄(규칙판은 그대로) · 1 예상하지 못한 실패.
 
 | 낱말 | 어디서 | 뜻 | 손볼 곳 | 확인 방법 |
@@ -103,6 +103,7 @@ README의 해당 절, 두 워크플로(`.github/workflows/daily.yml` · `evening
 | `code=gh` | 〃 | gh를 못 찾았거나 실패(로그인 · 네트워크 · 권한) — 아무것도 걸지 않았다(예약 실행이 늦게라도 낸다) | `gh auth status` | `Evening-Summary.ps1 -MorningDispatch -RepoDir <폴더>`를 한 번 |
 | `code=shape` · `code=error` | 〃 | main의 `data/status.json`이나 실행 목록이 기대한 JSON이 아님 · 예상하지 못한 실패(`kind=`) | `scripts/morning_dispatch.py` | `python -X utf8 scripts/test_morning_dispatch.py` |
 | `kis=` · `kap=` · `sum=` · `code=` | `fi-weekly.log` | `fetch` · `timeout` · `budget` · `format` · `cover` · `pypdf` · `pdf`(받기) · `sum=model`(+`ask=` · `why=`) · `code=switch`(`FI_WEEKLY_OFF`를 못 읽음) · `code=gone`(main에 스크립트 없음) | `fi_weekly.py` 머리말의 로그 칸 · `pypdf`는 같은 Python에 `requirements.txt` | 다음 주 새 호 |
+| `code=fetch` · `code=format` · `code=regressed` · `result=later` | `foreign-push.log` | KRX 요청 실패(`why=http_403`이면 PC IP도 막힘 — 바로 멈추고 다시 하지 않는다 · `why=network`) · 표 꼴이 바뀜 · 받은 창이 올라 있는 것보다 과거 · 같은 기대 거래일에 이미 두 번 물음(공휴일 — 오류 아님). 나머지 게시 낱말(`dirty` · `blind` · `push` …)은 위와 같다 | `scripts/foreign_push.py`(받기) · `korea_market.parse_flows`(표 꼴) | `python -X utf8 scripts/foreign_push.py --repo-dir <폴더> --no-fetch`(파일 검사만) · 아침 점검의 `foreign` 층 |
 
 ## 2. 운영자가 자리를 비울 때 — 끄는 순서와 부작용
 
@@ -135,10 +136,10 @@ PC가 켜져 있고 claude · gh 로그인이 살아 있으면 끌 필요는 없
 2. **node** — `run_checks.py`가 필요로 한다(없으면 종료코드 2).
 3. **로그인** — `claude`를 한 번 열어 `/login`(`claude auth status`로 확인) 또는 API 키 경로(README '저녁판 · 평가사 호출만 API 키로 돌리기' — `MRC_CLAUDE_API_KEY`), `gh auth login`(`gh auth status`) — 스위치 읽기 · push 인증(gh credential helper) · 규칙판 실행 시작에 쓴다. 필요한 최소 권한 범위는 **확인 필요**.
 4. **개발 사본** — 저장소를 클론 → `git config core.hooksPath .githooks` → 루트에 `.blind_patterns`(5절의 암호화 사본에서).
-5. **게시 전용 폴더** — 같은 저장소를 따로 하나 더 클론(이 일에만 쓴다 — 게시기가 origin/main 끝으로 옮긴다) → `git config core.hooksPath .githooks` → 루트에 `.blind_patterns`(없으면 올리기가 `code=blind`로 멈춘다).
+5. **게시 전용 폴더** — 같은 저장소를 따로 하나 더 클론(이 일에만 쓴다 — 게시기가 origin/main 끝으로 옮긴다) → `git config core.hooksPath .githooks` → 루트에 `.blind_patterns`(없으면 올리기가 `code=blind`로 멈춘다). 새 게시기 코드는 따로 넣지 않는다 — 저녁 작업의 게시기가 실행마다 이 폴더를 origin/main 끝으로 옮기므로, main에 들어간 뒤 한 번 돈 다음 실행부터 새 단계가 돈다(예: 외국인 순매수 단계는 스크립트가 아직 없으면 조용히 건너뛴다).
 6. **`%USERPROFILE%\.macro-notes`** — 폴더만 있으면 로그는 다시 생긴다. `people-remarks.json`은 비공개 파이프라인의 결론 런이 쓴다.
 7. **예약 작업** — 게시 전용 폴더 **안의** 사본으로: `powershell -File <게시 전용 폴더>\scripts\evening\Evening-Summary.ps1 -Schedule -RepoDir <게시 전용 폴더>`(평일 17:45 · 23:30, 화~토 07:30, 40분 제한). 아침 작업은 따로 한 줄: `powershell -File <게시 전용 폴더>\scripts\evening\Evening-Summary.ps1 -ScheduleMorning -RepoDir <게시 전용 폴더>`(화~토 07:25, 5분 제한 — 저녁 작업은 그대로, 다시 등록할 필요 없음). 지우기는 `-UnscheduleMorning`. 비공개 파이프라인의 예약 작업 둘은 그 저장소 쪽 절차 — **확인 필요**.
-8. **확인** — `Evening-Summary.ps1 -Yes -RepoDir <폴더>`로 한 번 돌리고 `evening-summary.log` · `people-push.log` · `fi-weekly.log`의 마지막 줄을 본다.
+8. **확인** — `Evening-Summary.ps1 -Yes -RepoDir <폴더>`로 한 번 돌리고 `evening-summary.log` · `people-push.log` · `fi-weekly.log` · `foreign-push.log`의 마지막 줄을 본다.
 
 ## 5. 재해 복구 목록 — 어디에만 있는가
 

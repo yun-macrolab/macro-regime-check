@@ -26,47 +26,6 @@ class NetworkTests(unittest.TestCase):
         self.assertEqual(fetch('url',{'q':'x'}),b'good');self.assertEqual(len(calls),2)
         self.assertEqual(calls[0]['data'],calls[1]['data']);self.assertEqual(sleeps,[1])
 
-    def test_flow_retries_503_then_succeeds_with_ua(self):
-        calls=[]
-        def opener(url, **kwargs):
-            calls.append(kwargs)
-            if len(calls)<3: raise urllib.error.HTTPError('https://example.invalid',503,'temporary',{},None)
-            return io.BytesIO(b'good')
-        sleeps=[];fetch=k.PublicFetcher(opener=opener,sleep=sleeps.append)
-        self.assertEqual(fetch.flow('https://example.invalid/t',{'q':'x'}),b'good')
-        self.assertEqual((len(calls),sleeps),(3,[2,4]))                       # 최대 3번, 2초→4초 — 추가 지연 6초
-        self.assertEqual(calls[0]['data'],b'q=x')
-
-    def test_flow_sends_no_custom_headers(self):
-        # 식별 UA를 달면 KRX가 403을 낸다(2026-12-03) — 기본 urlopen에 주소 글자·본문만 넘기고 Request·머리글을 만들지 않는다
-        seen=[]
-        def opener(url, **kwargs):
-            seen.append((url,sorted(kwargs)));return io.BytesIO(b'ok')
-        k.PublicFetcher(opener=opener).flow('https://example.invalid/t',{'q':'x'})
-        self.assertEqual(seen,[('https://example.invalid/t',['data','timeout'])])
-        self.assertNotIn('User-Agent',Path(k.__file__).read_text(encoding='utf-8').split('def flow')[1].split('def xlsx_rows')[0])
-
-    def test_flow_gives_up_after_three_tries(self):
-        calls=[]
-        def opener(url, **kwargs):
-            calls.append(1);raise urllib.error.URLError('down')
-        sleeps=[]
-        with self.assertRaises(urllib.error.URLError): k.PublicFetcher(opener=opener,sleep=sleeps.append).flow('https://example.invalid/t',{})
-        self.assertEqual((len(calls),sleeps),(3,[2,4]))
-
-    def test_flow_403_fails_at_once_and_log_has_the_code(self):
-        calls=[]
-        def opener(url, **kwargs):
-            calls.append(1);raise urllib.error.HTTPError(k.FLOW_URL,403,'Forbidden',{},None)
-        sleeps=[];fetch=k.PublicFetcher(opener=opener,sleep=sleeps.append)
-        with patch('builtins.print') as out: result=k.build({},NOW,fetch)
-        lines=[c.args[0] for c in out.call_args_list]
-        self.assertIn('[korea_market] foreign3: HTTPError 403 Forbidden',lines)
-        self.assertIn('[korea_market] foreign10: HTTPError 403 Forbidden',lines)
-        self.assertEqual(sleeps.count(2),0)                                      # 403은 다시 하지 않는다 — 요청마다 한 번
-        for key in ('foreign3','foreign10'):
-            self.assertEqual((result['feeds'][key]['ok'],result['feeds'][key]['reason'],result['feeds'][key]['data']),(False,'unavailable',None))
-
     def test_log_describes_network_errors_without_body(self):
         self.assertEqual(k.describe(urllib.error.URLError('timed out')),'URLError timed out')
         self.assertEqual(k.describe(urllib.error.HTTPError('u',503,'Service\nUnavailable',{},None)),'HTTPError 503 Service Unavailable')
@@ -257,5 +216,86 @@ class RunStatusTests(unittest.TestCase):
         self.snapshot['feeds']['foreign3']['ok']=True;self.write()
         self.assertEqual(main('success'),['ok=true','state=success'])
 
+
+class ForeignFileTests(unittest.TestCase):
+    """외국인 순매수 두 묶음 — KRX를 부르지 않고 PC 게시기(foreign_push.py)가 올린 data/foreign_flows.json만 읽는다(2026-12-04)."""
+    ROWS3=[['2026-10-06',-1200],['2026-10-07',5000]]
+    ROWS10=[['2026-10-06',300],['2026-10-07',-40]]
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.path=Path(self.tmp.name)/k.FLOWS_FILE
+    def put(self,doc):
+        self.path.write_text(doc if isinstance(doc,str) else json.dumps(doc),encoding='utf-8')
+    def good(self,**over):
+        return {'schema':1,'asof':'2026-10-07','foreign3':self.ROWS3,'foreign10':self.ROWS10,**over}
+    def build(self,old=None,flows='file'):
+        urls=[]
+        def fetch(url,*a): urls.append(url);return b''
+        with patch('builtins.print') as out:
+            r=k.build(old or {},NOW,fetch,flows=self.path if flows=='file' else flows)
+        return r,urls,[str(c.args[0]) for c in out.call_args_list]
+    def old(self):
+        return {'schema':1,'feeds':{key:{'ok':True,'last_success':'2026-10-05T00:00:00+00:00','data':[['2026-10-05',7]]}
+                                    for key in ('foreign3','foreign10')}}
+
+    def test_good_file_makes_both_cards_without_a_request(self):
+        self.put(self.good())
+        r,urls,_=self.build()
+        for key,rows in (('foreign3',self.ROWS3),('foreign10',self.ROWS10)):
+            self.assertEqual((r['feeds'][key]['ok'],r['feeds'][key]['data']),(True,rows))
+            card=[c for c in r['cards'] if c['key']==key][0]
+            self.assertEqual((card['feed'],card['metrics']['value']),(key,rows[-1][1]))
+        self.assertFalse([u for u in urls if 'krx' in u])                          # 요청 없음 — 파일만 읽는다
+        self.assertNotIn('krx.co.kr',Path(k.__file__).read_text(encoding='utf-8'))
+
+    def test_missing_file_is_unavailable_and_keeps_the_previous_values(self):
+        for flows in ('file',None):
+            r,_,lines=self.build(self.old(),flows)
+            for key in ('foreign3','foreign10'):
+                f=r['feeds'][key]
+                self.assertEqual((f['ok'],f['reason'],f['data'],f['last_success']),
+                                 (False,'unavailable',[['2026-10-05',7]],'2026-10-05T00:00:00+00:00'))
+                self.assertIn(key,[c['key'] for c in r['cards']])                  # 직전 값으로 카드는 남는다
+                self.assertIn(f'[korea_market] {key}: FeedError',lines)
+
+    def test_broken_files_are_unavailable(self):
+        bad=['{broken','[]',json.dumps(self.good(schema=2)),json.dumps(self.good(schema=True)),
+             json.dumps({**self.good(),'extra':1}),json.dumps(self.good(foreign3=[])),
+             json.dumps(self.good(foreign3=[['2026-10-07',1],['2026-10-06',2]])),          # 날짜가 거꾸로
+             json.dumps(self.good(foreign3=[['2026-10-07',1],['2026-10-07',2]])),          # 중복
+             json.dumps(self.good(foreign3=[['2026-10-07',1.5]])),json.dumps(self.good(foreign3=[['2026-10-07',True]])),
+             json.dumps(self.good(foreign3=[['2026/10/07',1]])),json.dumps(self.good(foreign3=[['2026-10-07',10_000_001]])),
+             json.dumps(self.good(foreign3=[['2026-10-08',1]])),                           # asof보다 뒤
+             json.dumps(self.good(asof='2026-10-10',foreign3=[['2026-10-09',1]])),         # 내일모레 — 미래
+             ' '*(k.FLOWS_MAX_BYTES+1)]
+        for text in bad:
+            with self.subTest(text=text[:60]):
+                self.put(text)
+                r,_,_=self.build(self.old())
+                self.assertEqual((r['feeds']['foreign3']['ok'],r['feeds']['foreign3']['reason']),(False,'unavailable'))
+                self.assertEqual(r['feeds']['foreign3']['data'],[['2026-10-05',7]])
+
+    def test_freshness_still_judges_the_rows(self):
+        self.put(self.good(asof='2026-10-08',foreign3=[['2026-09-30',1]]))           # 8일 묵음 — korea 묶음 stale(7일)
+        r,_,_=self.build()
+        self.assertEqual((r['feeds']['foreign3']['ok'],r['feeds']['foreign3']['reason']),(False,'stale'))
+        self.assertTrue(r['feeds']['foreign10']['ok'])
+        old=self.old();old['feeds']['foreign10']['data']=[['2026-10-08',1]]
+        self.put(self.good())
+        r,_,_=self.build(old)
+        self.assertEqual(r['feeds']['foreign10']['reason'],'regressed')
+
+    def test_main_reads_the_file_next_to_korea_json(self):
+        self.put(self.good(asof=dt.datetime.now(k.KST).date().isoformat(),
+                           foreign3=[[dt.datetime.now(k.KST).date().isoformat(),3]],foreign10=[[dt.datetime.now(k.KST).date().isoformat(),4]]))
+        seen=[]
+        real=k.build
+        def spy(old,now,fetch=None,flows=None):
+            seen.append(flows);return real(old,now,lambda *a:b'',flows=flows)
+        with patch.object(k,'build',spy),patch('builtins.print'):
+            k.main(['--out',self.tmp.name])
+        saved=json.loads((Path(self.tmp.name)/'korea.json').read_text(encoding='utf-8'))
+        self.assertEqual(seen,[Path(self.tmp.name)/k.FLOWS_FILE])
+        self.assertEqual((saved['feeds']['foreign3']['ok'],saved['feeds']['foreign10']['data'][-1][1]),(True,4))
 
 if __name__=='__main__': unittest.main()

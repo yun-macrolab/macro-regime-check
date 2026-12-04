@@ -594,7 +594,7 @@ class BuildTests(unittest.TestCase):
 
     def test_empty_kind_list_is_warned_in_actions(self):
         fetch, build = board(lists={"buyback": b"<p>changed</p>"}), k.build
-        with tempfile.TemporaryDirectory() as folder, patch.object(k, "build", lambda old, now: build(old, NOW, fetch)), \
+        with tempfile.TemporaryDirectory() as folder, patch.object(k, "build", lambda old, now, **kw: build(old, NOW, fetch, **kw)), \
                 patch.object(ki, "pdf_text", fake_pdf), patch("builtins.print") as out:
             k.main(["--out", folder])
         self.assertIn("::warning::국고채 매입·교환 결과 공고 1건을 읽지 못함 — buyback no_notices", [str(c.args[0]) for c in out.call_args_list])
@@ -679,7 +679,7 @@ class BuildTests(unittest.TestCase):
         self.assertTrue({"ktb_plans", "ktb_ops"} <= status.FEEDS)
         bad = {"MOSF_29": b"PK hwpx"}
         fetch, build = board(pdfs=bad), k.build
-        with tempfile.TemporaryDirectory() as folder, patch.object(k, "build", lambda old, now: build(old, NOW, fetch)), \
+        with tempfile.TemporaryDirectory() as folder, patch.object(k, "build", lambda old, now, **kw: build(old, NOW, fetch, **kw)), \
                 patch.object(ki, "pdf_text", fake_pdf), patch("builtins.print") as out:
             code = k.main(["--out", folder])
             saved = json.loads((Path(folder) / "korea.json").read_text(encoding="utf-8"))
