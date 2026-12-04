@@ -349,6 +349,47 @@ class LayerTest(Case):
         self.assertIn("| remarks | (PC 층) | stale | 30 | 10 | — |", table)               # 이미 알린 멈춤은 표에만
         self.assertIn("PC 층 나이: remarks 30일(문턱 10일)", table)
 
+    def remarks2(self, sources, asof=0):
+        self.put("people_remarks.json", {"schema": "people-remarks/2", "asof": ago(asof), "window_from": "2025-11-26",
+                                         "remarks": [], "held": 0, "sources": sources})
+
+    @staticmethod
+    def src(code, since_days, hour=4):
+        day = ago(since_days)
+        return {"code": code, "at": f"{ago(0)}T{hour:02d}:00:02+00:00", "since": f"{day}T{hour:02d}:00:11+00:00"}
+
+    def test_remarks_blind_when_every_collector_is_down(self):
+        # 2026-12-05 — 수집기가 모두 ok가 아니면(돌지만 빈손) asof가 새로워도 remarks:blind. 마지막으로 끊긴 수집기의 since부터,
+        # 문턱 0(끊긴 뒤 첫 예약에 한 번) + 월요일 요약. 표에는 늘, 나이 줄에는 넣지 않는다
+        self.assertEqual(H.BLIND, "blind")
+        got = {}
+        for days in (0, 1, 3):
+            self.remarks2({"wb": self.src("no_preview", days + 5), "rss": self.src("fetch", days)})
+            got[days] = self.run_main()[0]["ref_summary"]
+        self.assertEqual(got, {0: "remarks:blind:0d", 1: "", 3: ""})
+        out, text, table = self.run_main()
+        self.assertIn("| remarks | (PC 층) | blind | 3 | 0 | — |", table)
+        self.assertIn("PC 층 나이: remarks 0일(문턱 10일)", table)
+        self.assertNotIn("remarks 3일", table)
+        self.remarks2({"wb": self.src("no_preview", 12), "rss": self.src("empty", 9)}, asof=0)
+        self.assertEqual(self.run_main(now=MONDAY)[0]["ref_summary"], "remarks:blind:13d")        # 월요일 요약(나이는 실행 날짜로)
+        self.remarks2({"wb": self.src("no_preview", 3), "rss": self.src("fetch", 0)})
+        out, text, _ = self.run_main(event="workflow_dispatch")
+        self.assertIn("::warning::연준 인물 수집 출처가 모두 끊김(수동 실행 — 메일 없음): remarks:blind:0d", text)
+
+    def test_remarks_not_blind_when_one_collector_runs_or_no_sources(self):
+        for sources in ({"wb": self.src("no_preview", 5), "rss": self.src("ok", 0)}, {}, None, "x",
+                        {"wb": dict(self.src("no_preview", 0), since="어제")}, {"wb": dict(self.src("no_preview", 0), code="다운")}):
+            self.remarks2(sources)
+            out, _, table = self.run_main()
+            self.assertEqual(out, {"ref_alert": "0", "ref_summary": ""}, sources)
+            self.assertNotIn("blind", table)
+        self.put("people_remarks.json", {"schema": "people-remarks/1", "asof": ago(0), "window_from": "2025-11-26",
+                                         "remarks": [], "held": 0})                            # 전환기의 1 — sources 없음
+        self.assertEqual(self.run_main()[0]["ref_alert"], "0")
+        self.remarks2({"wb": self.src("no_preview", 0), "rss": self.src("fetch", 0)}, asof=10)   # 멈춤과 끊김이 함께
+        self.assertEqual(self.run_main()[0]["ref_summary"], "remarks:stale:10d remarks:blind:0d")
+
     def test_a_healthy_layer_is_only_a_line_of_ages(self):
         self.put("people_remarks.json", {"asof": ago(2)})
         out, text, table = self.run_main()

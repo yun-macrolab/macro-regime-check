@@ -993,8 +993,12 @@ function buildTalks() {
    인용에는 늘 출처를 붙인다(매체 — 비면 '매체 미기재' · 요약 제목 ‘…’ — 제목은 분류할 때 언어 모델이 쓴 한 줄이라 기사 원제가 아닐 수 있다,
    둘 다 비면 '운영자가 모은 기사(매체 미기재)'), 남이 옮긴 말에는 '전언' */
 const RM = {
-  url: "data/people_remarks.json", schema: "people-remarks/1",
-  top: ["schema", "asof", "window_from", "remarks", "held"],
+  url: "data/people_remarks.json", schema: "people-remarks/2", schemaV1: "people-remarks/1",   // 전환기(2026-12-05) — 1도 받는다(sources 없음)
+  top: ["schema", "asof", "window_from", "remarks", "held", "sources"],
+  topV1: ["schema", "asof", "window_from", "remarks", "held"],
+  // 수집 출처 상태(2026-12-05 운영자 결정 ③) — 발언 수집기마다 마지막 실행의 코드 · 시각 · 지금 상태가 시작된 시각. 모두 ok가 아니면 띠가 '0건' 대신 '출처 수집 중단'
+  sourceNames: ["wb", "rss", "tg"], sourceCodes: ["ok", "fetch", "no_preview", "empty", "title", "budget", "roster", "error"],
+  sourceEntry: ["code", "at", "since"],
   fields: ["id", "who", "said_on", "venue", "access", "topic", "quote", "vs_base", "basis", "why", "conditional", "dissent",
     "source", "title", "tags", "baseline_asof", "baseline_review"],
   venues: ["기자회견", "연설", "인터뷰", "의회 증언", "투표", "의사록", "기고", "기타"],
@@ -1010,7 +1014,7 @@ const RM = {
 const VS_LOOK = { "평소와 같음": ["same", "■"], "평소보다 매파": ["hawk", "▲"], "평소보다 비둘기": ["dove", "▼"], "새 주제": ["new", "◆"] };
 const RM_INVISIBLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u;      // 제어 · 서식(폭 없는 글자) · 줄/문단 구분 · 짝 없는 서로게이트
 const RM_PATH = /^[A-Za-z_]\w*(?:\[\d{1,4}\])*(?:\.[A-Za-z_]\w*(?:\[\d{1,4}\])*)*$/;
-const remarks = { state: "wait", list: [], held: 0, asof: "", from: "" };
+const remarks = { state: "wait", list: [], held: 0, asof: "", from: "", sources: [] };
 function rmDay(v) {
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const t = Date.parse(v + "T00:00:00Z");
@@ -1040,10 +1044,30 @@ function rmItem(r, from, asof) {
   if (!r.basis.every(b => rmKeys(b, ["path", "text"]) && rmText(b.path, RM.pathMax, true) && RM_PATH.test(b.path) && rmText(b.text, RM.basisText, true))) return false;
   return Array.isArray(r.tags) && new Set(r.tags).size === r.tags.length && r.tags.every(t => RM.tags.includes(t));
 }
-/* 파일 → { asof, from, held, list } 또는 null(머리의 꼴이 약속과 다르다 — 파일 전체를 버린다) */
+/* 시간대가 있는 ISO 시각(초까지) */
+function rmStamp(v) {
+  return typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/.test(v) && Number.isFinite(Date.parse(v));
+}
+/* 수집 출처 상태 → [{ name, code, at, since }](sourceNames 차례) 또는 null(꼴이 약속과 다르다). 비어도 된다 */
+function rmSources(s) {
+  if (!s || typeof s !== "object" || Array.isArray(s) || !Object.keys(s).every(k => RM.sourceNames.includes(k))) return null;
+  const out = [];
+  for (const name of RM.sourceNames) {
+    if (!Object.prototype.hasOwnProperty.call(s, name)) continue;
+    const e = s[name];
+    if (!rmKeys(e, RM.sourceEntry) || !RM.sourceCodes.includes(e.code) || !rmStamp(e.at) || !rmStamp(e.since)
+      || Date.parse(e.since) > Date.parse(e.at)) return null;
+    out.push({ name, code: e.code, at: e.at, since: e.since });
+  }
+  return out;
+}
+/* 파일 → { asof, from, held, list, sources } 또는 null(머리의 꼴이 약속과 다르다 — 파일 전체를 버린다). schema 1은 sources 없이 */
 function checkRemarks(doc) {
-  if (!rmKeys(doc, RM.top) || doc.schema !== RM.schema || !rmDay(doc.asof) || !rmDay(doc.window_from) || doc.window_from > doc.asof
+  const v2 = !!doc && typeof doc === "object" && doc.schema === RM.schema;
+  if (!rmKeys(doc, v2 ? RM.top : RM.topV1) || (!v2 && doc.schema !== RM.schemaV1) || !rmDay(doc.asof) || !rmDay(doc.window_from) || doc.window_from > doc.asof
     || !Array.isArray(doc.remarks) || doc.remarks.length > RM.maxItems || !Number.isInteger(doc.held) || doc.held < 0) return null;
+  const sources = v2 ? rmSources(doc.sources) : [];
+  if (!sources) return null;
   const keys = new Set(), ids = new Set(), per = Object.create(null), list = [];
   for (const r of doc.remarks) {
     const ok = rmItem(r, doc.window_from, doc.asof), k = ok ? `${r.who}|${r.said_on}|${r.venue}` : "";
@@ -1053,8 +1077,11 @@ function checkRemarks(doc) {
   }
   const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   list.sort((a, b) => cmp(b.said_on, a.said_on) || cmp(a.who, b.who) || cmp(a.venue, b.venue));   // 최신순, 같으면 사람 · 자리
-  return { asof: doc.asof, from: doc.window_from, held: doc.held, list };
+  return { asof: doc.asof, from: doc.window_from, held: doc.held, list, sources };
 }
+/* 수집 출처 — 모두 ok가 아니면 '중단'(발언이 없었던 것이 아니라 볼 수 없었다). 끊긴 수집기마다 '이름: 코드(그 상태가 시작된 날부터)' */
+function rmBlind() { const s = remarks.sources || []; return s.length > 0 && s.every(x => x.code !== "ok"); }
+function rmDown() { return (remarks.sources || []).filter(x => x.code !== "ok").map(x => `${x.name}: ${x.code}(${x.since.slice(0, 10)}부터)`).join(" · "); }
 const reviewKo = v => (v === "approved" ? "확인함" : "초안");
 /* 기준선의 확인 상태 — 사람마다(자료의 p.review), 없거나 다른 값이면 페이지 전체(DATA.review) */
 function reviewOf(p) { return p && RM.reviews.includes(p.review) ? p.review : DATA.review; }
@@ -1121,7 +1148,8 @@ function fillRemarks(sec, p) {
 function rmNoneFor() {
   const span = (Date.parse(remarks.asof + "T00:00:00Z") - Date.parse(remarks.from + "T00:00:00Z")) / 864e5;
   return `${remarks.from}부터 ${remarks.asof}까지 공개된 이 사람의 자동 분류 발언 없음`
-    + (span < RM.windowDays - 1 ? ` (파일 상한으로 ${remarks.from} 앞의 발언은 싣지 않음)` : "");
+    + (span < RM.windowDays - 1 ? ` (파일 상한으로 ${remarks.from} 앞의 발언은 싣지 않음)` : "")
+    + (rmBlind() ? ` — 지금 출처 수집 중단(${rmDown()})이라 새 발언을 볼 수 없음` : "");
 }
 /* 페이지 머리(주의 줄 바로 뒤)의 띠 — 사람을 가리지 않고 최신 10개 */
 function paintStrip() {
@@ -1129,10 +1157,13 @@ function paintStrip() {
   if (!box) { box = el("section", { id: "rm-strip", class: "rm-strip", "aria-labelledby": "h-rm-strip" }); $("caveat").after(box); }
   const ok = remarks.state === "ok", list = ok ? remarks.list.slice(0, RM.strip) : [];
   const head = el("div", { class: "rm-strip-h" }, el("h2", { id: "h-rm-strip", text: "최근 발언 — 기준선 대비(자동 분류)" }),
-    ok ? el("span", { class: "rm-count", title: "보류 = 내보내지 않은 발언(화자 확인 대기 · 사람이 내린 것). 노트북에서 평일 저녁에 다시 확인합니다 — 내용이 바뀌면 그날, 같으면 5~7일마다 이 날짜만 새로 적습니다. 10일 넘게 그대로면 갱신이 멈춘 것입니다.",
-      text: `마지막 확인 ${remarks.asof}(내용이 같으면 5~7일마다 갱신) · ${remarks.list.length}건 · 보류 ${remarks.held}`
+    ok ? el("span", { class: "rm-count", title: "보류 = 내보내지 않은 발언(화자 확인 대기 · 사람이 내린 것). 노트북에서 평일 저녁에 다시 확인합니다 — 내용이 바뀌면 그날, 같으면 5~7일마다 이 날짜만 새로 적습니다. 10일 넘게 그대로면 갱신이 멈춘 것입니다. 출처: wb = 텔레그램 미리보기 속보 · rss = 연준 이사회 · 지역 연은의 연설 · 증언 RSS — '출처 수집 중단'은 발언이 없었다는 뜻이 아니라 수집기가 볼 수 없었다는 뜻입니다.",
+      text: `마지막 확인 ${remarks.asof}(내용이 같으면 5~7일마다 갱신) · `
+        + (rmBlind() ? `출처 수집 중단 — ${rmDown()}` : `${remarks.list.length}건`) + ` · 보류 ${remarks.held}`
+        + (!rmBlind() && rmDown() ? ` · 일부 출처 중단(${rmDown()})` : "")
         + (Date.parse(todayKST()) - Date.parse(remarks.asof) > RM.staleDays * 864e5 ? ` · ${RM.staleDays}일 넘게 확인 없음 — 갱신이 멈췄을 수 있음` : "") }) : null);
-  const body = remarks.state === "wait" ? rmNone("자동 발언 기록을 읽는 중…") : !list.length ? rmNone("자동 발언 기록 없음")
+  const body = remarks.state === "wait" ? rmNone("자동 발언 기록을 읽는 중…")
+    : !list.length ? (ok && rmBlind() ? rmNone("출처 수집 중단 — 새 발언을 볼 수 없었습니다(발언이 없었다는 뜻이 아닙니다)") : rmNone("자동 발언 기록 없음"))
     : el("ol", { class: "rm-rows" }, ...list.map(r => el("li", { class: "rm-row" }, el("time", { text: r.said_on }), rmWho(byKey[r.who]),
       el("span", { class: "rm-venue", text: r.venue }), rmHearsay(r), vsChip(r.vs_base), r.topic ? el("span", { class: "rm-topic", text: r.topic }) : null,
       r.quote ? el("span", { class: "rm-quote", lang: "en", text: `“${r.quote}”` }) : null,

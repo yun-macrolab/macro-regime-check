@@ -31,6 +31,10 @@ PC 층 나이 (2026-11-29 — PC에서만 도는 세 층은 멈춰도 공개 · 
             (korea_market의 외국인 묶음 신선도와 같은 7일 — 그쪽은 마지막 행 날짜로 korea 묶음 실패를 낸다)
   picks     data/digest_picks.json의 date가 data/digest.json의 date보다 평일 판 PICKS_LAG(2)개 넘게 뒤(behind). '문턱에 닿은 날' =
             AI 판 다음의 PICKS_LAG + 1번째 평일 — 그날을 since로, 문턱 0일로 같은 규칙(judge)에 넣는다. 일수는 AI 판부터 센다
+  remarks의 수집 출처(2026-12-05 — 'people-remarks/2'의 sources. 11-30부터 텔레그램 미리보기가 꺼져 발언 수집기가 매일 '돌지만 빈손'이었는데
+            asof는 새로 적혀 위 stale로는 알 수 없었다): 수집기가 하나 이상 있고 모두 code가 ok가 아니면 remarks:blind 한 줄 — since = 마지막으로
+            끊긴 수집기의 since(그때부터 모두 끊김)의 날짜(UTC), 문턱 0. 같은 규칙(judge)이라 끊긴 뒤 첫 예약에 한 번, 그 뒤 월요일마다(CONFIG 사유와
+            같은 꼴). sources가 없거나(schema 1) 하나라도 ok이거나 꼴이 어긋나면 보지 않는다(꼴은 게시기 · CI의 check가 본다)
   넷 다 파일이 없으면 보지 않는다(그 층을 내린 것). 꼴이 어긋나면 읽지 못한 파일로 표에만 남긴다. 판정 규칙(문턱 첫 예약 · 월요일 요약)은
   참고 카드와 같고, 출력도 같은 칸(ref_alert · ref_summary)에 <층>:<코드>:<일수>d 로 합친다(새 출력 칸 없음).
 
@@ -111,6 +115,7 @@ DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 LAYERS = {"remarks": ("people_remarks.json", 10), "fiweekly": ("fi_weekly.json", 21), "foreign": ("foreign_flows.json", 7),
           "picks": ("digest_picks.json", 0)}
 PICKS_LAG = 2                                        # AI 요약 층이 규칙판보다 이만큼(평일 판)까지 뒤처지는 것은 둔다
+BLIND = "blind"                                      # remarks의 수집 출처가 모두 끊김(머리말) — 문턱 0, 첫 예약 + 월요일
 
 
 def _is_item(v):
@@ -233,8 +238,25 @@ def weekdays_between(older, newer):
     return sum((older + datetime.timedelta(days=i)).weekday() < 5 for i in range(1, (newer - older).days + 1))
 
 
+def blind_row(doc):
+    """연준 인물 발언 파일의 수집 출처(머리말 — remarks의 수집 출처) → 모두 끊겼으면 remarks:blind 줄 하나, 아니면 None."""
+    src = doc.get("sources") if isinstance(doc, dict) else None
+    if not isinstance(src, dict) or not src:
+        return None
+    since = []
+    for e in src.values():
+        if not isinstance(e, dict) or e.get("code") == "ok" or not CODE_RE.fullmatch(str(e.get("code"))):
+            return None
+        t = _stamp(e.get("since"))
+        if t is None:
+            return None
+        since.append(t)
+    return {"card": "remarks", "item": None, "code": BLIND, "since": max(since).date(), "limit": 0}
+
+
 def layer_rows(data):
-    """(rows, broken) — PC 층(LAYERS)마다 멈춘 것으로 볼 줄. rows의 꼴은 scan과 같고 item이 None(층 — 칸이 없다), shown은 일수를 셀 날."""
+    """(rows, broken) — PC 층(LAYERS)마다 멈춘 것으로 볼 줄. rows의 꼴은 scan과 같고 item이 None(층 — 칸이 없다), shown은 일수를 셀 날.
+    remarks는 수집 출처가 모두 끊겼으면 blind 줄을 하나 더(blind_row)."""
     rows, broken = [], []
     docs = {name: _read(os.path.join(data, f)) for name, (f, _) in LAYERS.items()}
     for name in ("remarks", "fiweekly", "foreign"):
@@ -246,6 +268,8 @@ def layer_rows(data):
             broken.append(name)
             continue
         rows.append({"card": name, "item": None, "code": "stale", "since": day, "limit": LAYERS[name][1]})
+        if name == "remarks" and blind_row(doc):
+            rows.append(blind_row(doc))
     picks = docs["picks"]
     if picks is not None:
         rule = _read(os.path.join(data, "digest.json"))
@@ -385,7 +409,7 @@ def main(argv=None, environ=None):
     korea, lost = korea_rows(a.data)
     judged = judge(rows + korea + more, now)
     broken += lost + gone
-    layers = [r for r in judged if r["item"] is None]
+    layers = [r for r in judged if r["item"] is None and r["code"] != BLIND]       # 나이 줄은 층마다 하나(blind는 표에만)
     # PC 층은 늘 한 줄씩 생긴다 — 문턱을 넘었거나 올릴 때만 '받지 못한 칸'으로 센다(나이는 실행 요약의 한 줄에)
     rows = [r for r in judged if r["item"] is not None or r["why"] or r["age"] >= r["limit"]]
     picked = sorted((r for r in rows if r["why"]), key=lambda r: (r["card"], r["item"] or ""))
@@ -394,7 +418,8 @@ def main(argv=None, environ=None):
           + (f" — {line}" if line else ""))
     if a.event != "schedule":
         for r in picked:
-            what = "PC 층이 멈춤" if r["item"] is None else "한국 시장 묶음이 오래 받지 못함" if r["card"] == KOREA else "참고 카드가 오래 받지 못함"
+            what = ("연준 인물 수집 출처가 모두 끊김" if r["code"] == BLIND else "PC 층이 멈춤" if r["item"] is None
+                    else "한국 시장 묶음이 오래 받지 못함" if r["card"] == KOREA else "참고 카드가 오래 받지 못함")
             print(f"::warning::{what}(수동 실행 — 메일 없음): {token(r)}")
     for card in broken:
         print(f"::warning::{'PC 층' if card in LAYERS else '한국 시장' if card == KOREA else '참고 카드'} 파일을 읽지 못함: {card}")

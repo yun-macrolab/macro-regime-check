@@ -6,7 +6,8 @@
 // 틀린 발언은 그것만 빠짐 · 머리의 꼴이 틀리거나 파일이 없거나 받지 못하면 '자동 발언 기록 없음' 한 줄 · 한 번만 · 같은 출처 ·
 // no-store로 읽음 · 글은 글자로만 · 옛 기준선에 견준 발언의 기준일 표시 · 주의 줄의 사람마다 확인 셈 · 자료의 읽기 전에 글 그대로 ·
 // 고정 시계로 날짜가 지난 회의(결과 미반영)와 회의 날의 꼬리말 · 2027년의 '2026' 표기 · 연도를 날짜에서(voter_<연도> · meetings_<연도>, 칸이 없으면 미반영) · 출처 줄의 '매체 미기재'와 '요약 제목' ·
-// 지구의 근사 설명(표의 줄 · 두 지도의 표지) · 위치의 때 이름(자료의 stance_label) · 기준선 칸의 '주로 이 세 칸'.
+// 지구의 근사 설명(표의 줄 · 두 지도의 표지) · 위치의 때 이름(자료의 stance_label) · 기준선 칸의 '주로 이 세 칸' ·
+// 수집 출처 상태(2026-12-05 — 모두 끊기면 셈 대신 '출처 수집 중단', 일부면 꼬리, 틀린 sources는 파일 전체를 버림, schema 1도 읽음).
 // 모양(칩 색 · 좁은 화면)은 여기서 볼 수 없다 — 그건 브라우저로 확인한다.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -565,4 +566,63 @@ test('the baseline section says remarks are compared mainly with its three colum
   assert.match(base, /이 칸 밖의 운영자 정리\(지금 입장 · 뉴스 아님 목록 · 반대표 기록\)에 견준 발언은 그 줄을 ‘견준 항목’에 그대로 싣는다/);
   assert.doesNotMatch(base, /새 발언은 이 세 칸에 견준다/);
   assert.equal(byClass(byClass(t.sec(), 'rm')[0], 'rm-basis')[0].textContent, '견준 항목: 지어낸 지금 입장');
+});
+
+// 수집 출처 상태(2026-12-05 'people-remarks/2' — 운영자 결정 ③): 발언 수집기가 모두 ok가 아니면 띠의 셈 자리에 '0건' 대신 '출처 수집 중단 — 이름: 코드(…부터)'를,
+// 일부만 끊기면 셈 뒤에 '일부 출처 중단(…)'을 붙인다. 발언이 없는 사람의 칸도 볼 수 없었다고 덧붙인다. 전환기의 'people-remarks/1'(sources 없음)은 그대로 읽는다
+const SRC = {
+  wb: { code: 'no_preview', at: '2026-11-04T13:00:02+09:00', since: '2026-10-30T13:00:11+09:00' },
+  rss: { code: 'ok', at: '2026-11-04T12:59:50+09:00', since: '2026-11-03T12:59:51+09:00' }
+};
+const AT = Date.parse('2026-11-05T12:00:00+09:00');                          // 고정 시계 — '10일 넘게' 꼬리가 붙지 않게
+function file2(list, sources, more = {}) {
+  return Object.assign(file(list, { schema: 'people-remarks/2' }), { sources }, more);
+}
+test('collectors that are all down replace the count, and the empty body says the remarks could not be seen', async () => {
+  const down = { wb: Object.assign({}, SRC.wb, { since: '2026-11-01T13:00:11+09:00' }),
+    rss: { code: 'fetch', at: '2026-11-04T12:59:50+09:00', since: '2026-11-02T12:59:50+09:00' } };
+  const t = boot(file2([], down, { held: 0 }), '#warsh', null, AT);
+  await settle();
+  const count = byClass(t.strip(), 'rm-count')[0].textContent;
+  assert.equal(count, '마지막 확인 2026-11-04(내용이 같으면 5~7일마다 갱신) · 출처 수집 중단 — wb: no_preview(2026-11-01부터) · rss: fetch(2026-11-02부터) · 보류 0');
+  assert.doesNotMatch(count, /0건/);
+  assert.match(t.strip().textContent, /출처 수집 중단 — 새 발언을 볼 수 없었습니다\(발언이 없었다는 뜻이 아닙니다\)$/);
+  assert.match(byClass(t.strip(), 'rm-count')[0].attrs.title, /wb = 텔레그램 미리보기 속보 · rss = 연준 이사회 · 지역 연은의 연설 · 증언 RSS/);
+  assert.match(t.sec().textContent, /자동 분류 발언 없음 — 지금 출처 수집 중단\(wb: no_preview\(2026-11-01부터\) · rss: fetch\(2026-11-02부터\)\)이라 새 발언을 볼 수 없음$/);
+  // 옛 발언이 남아 있어도 셈 자리는 '중단'(옛 발언은 그대로 보인다)
+  const kept = boot(file2(MANY, down), '', null, AT);
+  await settle();
+  assert.match(byClass(kept.strip(), 'rm-count')[0].textContent, /· 출처 수집 중단 — wb: no_preview\(2026-11-01부터\) · rss: fetch\(2026-11-02부터\) · 보류 2$/);
+  assert.equal(byClass(kept.strip(), 'rm-row').length, 10);
+});
+
+test('one collector down is a note after the count, all ok and the old schema read as before', async () => {
+  const some = boot(file2(MANY, SRC), '', null, AT);
+  await settle();
+  assert.equal(byClass(some.strip(), 'rm-count')[0].textContent,
+    '마지막 확인 2026-11-04(내용이 같으면 5~7일마다 갱신) · 14건 · 보류 2 · 일부 출처 중단(wb: no_preview(2026-10-30부터))');
+  const fine = { wb: Object.assign({}, SRC.wb, { code: 'ok' }), rss: SRC.rss };
+  for (const answer of [file2(MANY, fine), file2(MANY, {}), file(MANY)]) {
+    const t = boot(answer, '', null, AT);
+    await settle();
+    assert.equal(byClass(t.strip(), 'rm-count')[0].textContent, '마지막 확인 2026-11-04(내용이 같으면 5~7일마다 갱신) · 14건 · 보류 2', answer.schema);
+  }
+  const quiet = boot(file2([], SRC, { held: 0 }), '#warsh', null, AT);                                 // 하나라도 돌면 '기록 없음'은 그대로
+  await settle();
+  assert.match(quiet.strip().textContent, /자동 발언 기록 없음$/);
+  assert.match(quiet.sec().textContent, /자동 분류 발언 없음$/);
+});
+
+test('a bad sources head drops the whole file like any bad head', async () => {
+  const w = SRC.wb;
+  const bads = [file2(MANY, { xx: w }), file2(MANY, { wb: Object.assign({}, w, { code: 'down' }) }), file2(MANY, []), file2(MANY, null),
+    file2(MANY, { wb: Object.assign({}, w, { at: '2026-11-04T13:00:02' }) }), file2(MANY, { wb: Object.assign({}, w, { extra: 1 }) }),
+    file2(MANY, { wb: Object.assign({}, w, { since: '2026-12-30T13:00:11+09:00', at: '2026-11-04T13:00:02+09:00' }) }),
+    Object.assign(file(MANY), { sources: SRC })];                                            // 1에 sources — 꼴이 다르다
+  for (const answer of bads) {
+    const t = boot(answer);
+    await settle();
+    assert.match(t.strip().textContent, /자동 발언 기록 없음$/, JSON.stringify(answer.sources));
+    assert.equal(byClass(t.strip(), 'rm-row').length, 0);
+  }
 });

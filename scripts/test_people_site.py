@@ -269,7 +269,11 @@ class RemarksCodeTest(unittest.TestCase):
                            ("sides", P.SIDES), ("tags", P.TAGS), ("reviews", P.REVIEWS)):
             self.assertEqual(tuple(js_array(b, name)), want, name)
         self.assertEqual(VS_BASE, P.VS_BASE)
-        limits = dict((k, int(v)) for k, v in re.findall(r"(\w+): (\d+)", re.search(r"limits: \{([^}]*)\}", b).group(1)))
+        # 전환기(2026-12-05) — 화면도 'people-remarks/1'을 sources 없이 읽고, 수집 출처 상태의 이름 · 코드 · 칸은 게시기와 같다
+        self.assertEqual((f'schemaV1: "{P.SCHEMAS[0]}"' in b, tuple(js_array(b, "topV1"))), (True, P.PUBLIC_KEYS_V1))
+        for name, want in (("sourceNames", P.SOURCE_NAMES), ("sourceCodes", P.SOURCE_CODES), ("sourceEntry", P.SOURCE_ENTRY)):
+            self.assertEqual(tuple(js_array(b, name)), want, name)
+        limits =dict((k, int(v)) for k, v in re.findall(r"(\w+): (\d+)", re.search(r"limits: \{([^}]*)\}", b).group(1)))
         self.assertEqual(limits, P.LIMITS)
         nums = {k: int(v) for k, v in re.findall(r"\b(words|basisMax|basisText|pathMax|perPerson|maxItems|windowDays): (\d+)", b)}
         self.assertEqual(nums, {"words": P.QUOTE_WORDS, "basisMax": P.BASIS_MAX, "basisText": P.BASIS_TEXT, "pathMax": P.PATH_MAX,

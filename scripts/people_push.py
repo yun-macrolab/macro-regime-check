@@ -13,7 +13,9 @@
             아무것도 건드리지 않고 Stop("dirty").
   load      원본(--source)을 읽어 약속(꼴 · 열거값 · 길이 · id 규칙 · 날짜 · 명단 · 개수 · 크기)대로 검사한다 → 공개 꼴(generated_at 대신
             asof = 그 날짜)로 바꾼다. 명단은 그 폴더의 site/people-data.js의 key. 하나라도 어긋나면 Stop("file") — 아무것도 올리지 않는다.
-  publish   올라가 있는 파일과 remarks · held가 같으면 "same"(asof만 다를 때 커밋 없음) — 다만 올라 있는 asof보다 새 asof가 TOUCH_DAYS(4)일
+            2026-12-05부터 약속 'people-remarks/2' — 끝 칸 sources(발언 수집기 wb · rss · tg마다 code(닫힌 낱말) · at · since(ISO))를 검사해
+            그대로 싣는다. 전환기 동안 '/1'(sources 없음)도 받고, 공개 꼴의 schema는 받은 것 그대로다.
+  publish   올라가 있는 파일과 remarks · held(와 schema · 수집기의 code · since)가 같으면 "same"(asof만 다를 때 커밋 없음) — 다만 올라 있는 asof보다 새 asof가 TOUCH_DAYS(4)일
             넘게 새로우면 "touched"(평일 5~7일마다의 생존 신호 — 같은 내용에 asof · window_from만 새 것으로 커밋한다. 2026-11-29: asof가 '내용 바뀐 날'
             이라 비공개 파이프라인이 멈춰도 그대로여서 멈춘 것을 아무도 몰랐다. 새 asof는 원본의 generated_at 날짜다 — 원본이 멈추면
             asof도 멈춰 아침 점검(ref_health — 10일)이 알린다. 원본도 PC 실행도 평일뿐이라 처음 둔 7일은 금요일 기준일이 월요일(10일)에야
@@ -53,9 +55,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 NAME = "people_push"
 
 # ── 약속(비공개 fed_people의 내보내기와 같은 값) ─────────────────────────────────────
-SCHEMA = "people-remarks/1"
-SOURCE_KEYS = ("schema", "generated_at", "window_from", "remarks", "held")     # 비공개가 쓰는 꼴
-PUBLIC_KEYS = ("schema", "asof", "window_from", "remarks", "held")             # 공개 꼴(generated_at 대신 그 날짜)
+# 2026-12-05 'people-remarks/2'(운영자 결정 ③): 끝 칸 sources — 발언 수집기마다 마지막 실행의 코드 · 시각 · 지금 상태가 시작된 시각.
+# 화면 · 아침 점검이 '발언 없음'과 '수집 중단(볼 수 없었음)'을 가른다. 전환기 동안 1도 받는다(공개 꼴도 받은 schema 그대로 — 1이면 sources 없음)
+SCHEMA = "people-remarks/2"
+SCHEMAS = ("people-remarks/1", SCHEMA)                                        # 받는 schema(비공개 EXPORT_READ와 같다)
+SOURCE_KEYS = ("schema", "generated_at", "window_from", "remarks", "held", "sources")   # 비공개가 쓰는 꼴
+PUBLIC_KEYS = ("schema", "asof", "window_from", "remarks", "held", "sources")           # 공개 꼴(generated_at 대신 그 날짜)
+SOURCE_KEYS_V1, PUBLIC_KEYS_V1 = SOURCE_KEYS[:5], PUBLIC_KEYS[:5]                       # 'people-remarks/1'의 꼴(sources 없음)
+SOURCE_NAMES = ("wb", "rss", "tg")                          # 수집기 — wb 텔레그램 미리보기 · rss 연준 RSS · tg 텔레그램 클라이언트(자리)
+SOURCE_CODES = ("ok", "fetch", "no_preview", "empty", "title", "budget", "roster", "error")   # 닫힌 낱말
+SOURCE_ENTRY = ("code", "at", "since")                      # 수집기 칸 — since = 지금 상태(ok인가 아닌가)가 시작된 실행의 시각
 FIELDS = ("id", "who", "said_on", "venue", "access", "topic", "quote", "vs_base", "basis", "why", "conditional", "dissent",
           "source", "title", "tags", "baseline_asof", "baseline_review")
 BASIS_KEYS = ("path", "text")
@@ -230,26 +239,63 @@ def _body(doc, keys, today, asof):
     return _order(out), held
 
 
+def _stamp(v, why):
+    """시간대가 있는 ISO 시각(초까지, STAMP_RE 꼴) → aware datetime. 아니면 Bad(why)."""
+    if type(v) is not str or not STAMP_RE.fullmatch(v):
+        raise Bad(why)
+    try:
+        t = datetime.datetime.fromisoformat(v)
+    except ValueError:
+        raise Bad(why) from None
+    if t.tzinfo is None:
+        raise Bad(why)
+    return t
+
+
+def _sources(v, today):
+    """수집 출처 상태 → 같은 꼴의 새 dict(SOURCE_NAMES 차례, 칸 차례 SOURCE_ENTRY). 수집기 이름은 정해 둔 집합, code는 닫힌 낱말,
+    at · since는 시간대가 있는 ISO(since ≤ at, at의 날짜 ≤ 실행일 + 1일). 비어도 된다(수집기가 아직 한 번도 돌지 않음). 어긋나면 Bad("sources")."""
+    if type(v) is not dict or any(k not in SOURCE_NAMES for k in v):
+        raise Bad("sources")
+    out = {}
+    for name in SOURCE_NAMES:
+        if name not in v:
+            continue
+        e = v[name]
+        if type(e) is not dict or set(e) != set(SOURCE_ENTRY) or type(e["code"]) is not str or e["code"] not in SOURCE_CODES:
+            raise Bad("sources")
+        at, since = _stamp(e["at"], "sources"), _stamp(e["since"], "sources")
+        if since > at or datetime.date.fromisoformat(e["at"][:10]) > today + datetime.timedelta(days=AHEAD_DAYS):
+            raise Bad("sources")
+        out[name] = {k: e[k] for k in SOURCE_ENTRY}
+    return out
+
+
+def _head(doc, keys_v2, keys_v1, ordered=False):
+    """머리의 꼴 — schema가 SCHEMAS 가운데 하나이고 칸 이름이 그 schema의 꼴과 같은가(ordered면 차례까지). 아니면 Bad("schema")."""
+    if type(doc) is not dict or doc.get("schema") not in SCHEMAS:
+        raise Bad("schema")
+    keys = keys_v2 if doc["schema"] == SCHEMA else keys_v1
+    if (list(doc) != list(keys)) if ordered else (set(doc) != set(keys)):
+        raise Bad("schema")
+
+
 def check_source(raw, keys, today):
-    """비공개가 쓴 원본(바이트) → 공개 꼴 dict. 어긋나면 Bad(규칙 이름) — 메시지에 파일의 글자를 싣지 않는다."""
+    """비공개가 쓴 원본(바이트) → 공개 꼴 dict. 어긋나면 Bad(규칙 이름) — 메시지에 파일의 글자를 싣지 않는다.
+    'people-remarks/1'(sources 없음)과 '/2'를 모두 받는다 — 공개 꼴의 schema는 받은 것 그대로다."""
     if type(raw) is not bytes or len(raw) > MAX_BYTES:
         raise Bad("size")
     try:
         doc = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError, RecursionError):
         raise Bad("json") from None
-    if type(doc) is not dict or set(doc) != set(SOURCE_KEYS) or doc["schema"] != SCHEMA:
-        raise Bad("schema")
+    _head(doc, SOURCE_KEYS, SOURCE_KEYS_V1)
     stamp = doc["generated_at"]
-    if type(stamp) is not str or not STAMP_RE.fullmatch(stamp):
-        raise Bad("generated_at")
-    try:
-        if datetime.datetime.fromisoformat(stamp).tzinfo is None:
-            raise Bad("generated_at")
-    except ValueError:
-        raise Bad("generated_at") from None
+    _stamp(stamp, "generated_at")
     remarks, held = _body(doc, keys, today, stamp[:10])
-    public = {"schema": SCHEMA, "asof": stamp[:10], "window_from": doc["window_from"], "remarks": remarks, "held": held}
+    public = {"schema": doc["schema"], "asof": stamp[:10], "window_from": doc["window_from"], "remarks": remarks, "held": held}
+    if doc["schema"] == SCHEMA:
+        public["sources"] = _sources(doc["sources"], today)
     if len(dump(public)) > MAX_BYTES:
         raise Bad("size")
     return public
@@ -263,9 +309,11 @@ def check_public(raw, keys, today):
         doc = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError, RecursionError):
         raise Bad("json") from None
-    if type(doc) is not dict or list(doc) != list(PUBLIC_KEYS) or doc["schema"] != SCHEMA:
-        raise Bad("schema")
+    _head(doc, PUBLIC_KEYS, PUBLIC_KEYS_V1, ordered=True)
     remarks, held = _body(doc, keys, today, doc["asof"])
+    sources = _sources(doc["sources"], today) if doc["schema"] == SCHEMA else None
+    if sources is not None and list(sources.items()) != list(doc["sources"].items()):
+        raise Bad("bytes")                                     # 수집기 차례도 게시기가 쓴 그대로(SOURCE_NAMES)
     if remarks != doc["remarks"] or held != doc["held"] or dump(doc) != raw:
         raise Bad("bytes")                                     # 차례 · 칸 차례 · 바이트 꼴까지 게시기가 쓴 그대로
     return doc
@@ -395,8 +443,15 @@ def _published(repo):
 
 
 def _same(repo, doc):
+    """올라 있는 파일과 내용이 같은가 — 발언 · 보류 수, 그리고 schema와 수집 출처 상태의 코드 · since(2026-12-05 — 수집기가 끊기거나
+    돌아온 날은 올린다). 수집기의 at(마지막 실행 시각)은 날마다 바뀌므로 견주지 않는다 — asof와 함께 생존 신호(touched)가 새로 적는다."""
     old = _published(repo)
-    return old is not None and old.get("remarks") == doc["remarks"] and old.get("held") == doc["held"]
+
+    def state(d):
+        s = d.get("sources") if isinstance(d, dict) else None
+        return {n: (e.get("code"), e.get("since")) for n, e in s.items() if isinstance(e, dict)} if isinstance(s, dict) else None
+    return (old is not None and old.get("remarks") == doc["remarks"] and old.get("held") == doc["held"]
+            and old.get("schema") == doc["schema"] and state(old) == state(doc))
 
 
 def _stale(repo, doc):

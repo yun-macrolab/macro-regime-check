@@ -60,8 +60,23 @@ def source(remarks=None, **over):
     d = {"schema": P.SCHEMA, "generated_at": "2026-11-04T13:05:12+09:00", "window_from": "2025-11-04",
          "remarks": [remark(), remark("cook", "2026-10-28", "투표", vs_base="평소보다 매파", dissent="인상", quote=""),
                      remark("hammack", "2026-10-24", "연설", vs_base="평소와 같음")] if remarks is None else remarks,
-         "held": 2}
+         "held": 2, "sources": sources()}
     d.update(over)
+    return d
+
+
+def sources(**over):
+    """수집 출처 상태(2026-12-05 'people-remarks/2') — 텔레그램 미리보기는 끊김, 연준 RSS는 정상."""
+    s = {"wb": {"code": "no_preview", "at": "2026-11-04T13:00:02+09:00", "since": "2026-10-30T13:00:11+09:00"},
+         "rss": {"code": "ok", "at": "2026-11-04T12:59:50+09:00", "since": "2026-11-03T12:59:51+09:00"}}
+    s.update(over)
+    return s
+
+
+def source_v1(remarks=None, **over):
+    """전환기의 옛 꼴 'people-remarks/1' — sources 없음."""
+    d = source(remarks, schema=P.SCHEMAS[0], **over)
+    del d["sources"]
     return d
 
 
@@ -169,7 +184,11 @@ class Case(unittest.TestCase):
 
 class ContractTest(unittest.TestCase):
     def test_constants_are_the_contract(self):
-        self.assertEqual(P.SCHEMA, "people-remarks/1")
+        self.assertEqual(P.SCHEMA, "people-remarks/2")
+        self.assertEqual(P.SCHEMAS, ("people-remarks/1", "people-remarks/2"))          # 전환기 — 둘 다 받는다
+        self.assertEqual(P.SOURCE_NAMES, ("wb", "rss", "tg"))
+        self.assertEqual(P.SOURCE_CODES, ("ok", "fetch", "no_preview", "empty", "title", "budget", "roster", "error"))
+        self.assertEqual(P.SOURCE_ENTRY, ("code", "at", "since"))
         self.assertEqual(P.VENUES, ("기자회견", "연설", "인터뷰", "의회 증언", "투표", "의사록", "기고", "기타"))
         self.assertEqual(P.ACCESS, ("직접", "전언"))
         self.assertEqual(P.VS_BASE, ("평소와 같음", "평소보다 매파", "평소보다 비둘기", "새 주제"))
@@ -180,8 +199,9 @@ class ContractTest(unittest.TestCase):
         self.assertEqual(P.LIMITS, {"topic": 40, "why": 120, "conditional": 80, "source": 40, "title": 80})
         self.assertEqual((P.BASIS_MAX, P.BASIS_TEXT), (4, 120))
         self.assertEqual(len(P.FIELDS), 17)
-        self.assertEqual(P.SOURCE_KEYS, ("schema", "generated_at", "window_from", "remarks", "held"))
-        self.assertEqual(P.PUBLIC_KEYS, ("schema", "asof", "window_from", "remarks", "held"))
+        self.assertEqual(P.SOURCE_KEYS, ("schema", "generated_at", "window_from", "remarks", "held", "sources"))
+        self.assertEqual(P.PUBLIC_KEYS, ("schema", "asof", "window_from", "remarks", "held", "sources"))
+        self.assertEqual((P.SOURCE_KEYS_V1, P.PUBLIC_KEYS_V1), (P.SOURCE_KEYS[:5], P.PUBLIC_KEYS[:5]))
 
     def test_id_rule(self):
         want = hashlib.sha1("warsh|2026-10-28|기자회견".encode("utf-8")).hexdigest()[:12]
@@ -265,14 +285,59 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(why_of(source(many)), "count")                        # 개수 상한을 사람마다 셈보다 먼저 본다
 
 
+class SourcesTest(Case):
+    """수집 출처 상태(2026-12-05 'people-remarks/2') — 수집기 이름 · 닫힌 코드 · ISO 시각만, 공개 꼴에 그대로. 전환기의 1도 받는다."""
+
+    def test_v2_carries_sources_in_order_and_v1_stays_v1(self):
+        doc = source(sources={"rss": sources()["rss"], "wb": sources()["wb"]})            # 차례는 게시기가 맞춘다
+        pub = P.check_source(enc(doc), set(KEYS), TODAY)
+        self.assertEqual((pub["schema"], list(pub), list(pub["sources"])), (P.SCHEMA, list(P.PUBLIC_KEYS), ["wb", "rss"]))
+        self.assertEqual(list(pub["sources"]["wb"]), list(P.SOURCE_ENTRY))
+        self.assertEqual(P.check_public(P.dump(pub), set(KEYS), TODAY), pub)
+        old = P.check_source(enc(source_v1()), set(KEYS), TODAY)
+        self.assertEqual((old["schema"], list(old)), (P.SCHEMAS[0], list(P.PUBLIC_KEYS_V1)))
+        self.assertEqual(P.check_public(P.dump(old), set(KEYS), TODAY), old)
+        self.assertEqual(P.check_source(enc(source(sources={})), set(KEYS), TODAY)["sources"], {})   # 아직 한 번도 돌지 않음
+
+    def test_each_sources_rule(self):
+        wb = sources()["wb"]
+        bad = [[], None, {"xx": wb}, {"wb": dict(wb, code="down")}, {"wb": dict(wb, code=None)}, {"wb": dict(wb, extra=1)},
+               {"wb": {k: v for k, v in wb.items() if k != "since"}}, {"wb": dict(wb, at="2026-11-04T13:00:02")},
+               {"wb": dict(wb, at="2026-11-04 13:00:02+09:00")}, {"wb": dict(wb, since="2026-11-05T13:00:02+09:00")},
+               {"wb": dict(wb, at="2026-11-06T13:00:02+09:00", since="2026-11-06T13:00:02+09:00")}, {"wb": "no_preview"},
+               {"wb": dict(wb, at="2026-11-04T13:00:02+09:00 ")}, {"wb": dict(wb, code="ok" + chr(0x200B))}]
+        for i, s in enumerate(bad):
+            with self.subTest(i=i):
+                self.assertEqual(why_of(source(sources=s)), "sources")
+        self.assertIsNone(why_of(source(sources={"wb": dict(wb, at="2026-11-05T23:00:00+09:00")})))   # 하루 앞까지
+
+    def test_public_file_needs_publisher_order(self):
+        pub = self.public()
+        swapped = dict(pub, sources={"rss": pub["sources"]["rss"], "wb": pub["sources"]["wb"]})     # 수집기 차례가 다르다
+        with self.assertRaises(P.Bad) as cm:
+            P.check_public(P.dump(swapped), set(KEYS), TODAY)
+        self.assertEqual(cm.exception.why, "bytes")
+
+    def test_a_source_state_change_goes_up_but_a_new_at_alone_does_not(self):
+        self.put_published(self.public())
+        later = source(sources=sources(wb=dict(sources()["wb"], at="2026-11-05T13:00:02+09:00")))
+        self.assertEqual(P._fresh(self.repo, P.check_source(enc(later), set(KEYS), TODAY)), "same")        # at만 — 생존 신호 몫
+        back = source(sources=sources(wb={"code": "ok", "at": "2026-11-04T13:00:02+09:00", "since": "2026-11-04T13:00:02+09:00"}))
+        self.assertIsNone(P._fresh(self.repo, P.check_source(enc(back), set(KEYS), TODAY)))              # 돌아왔다 — 올린다
+        self.put_published(P.check_source(enc(source_v1()), set(KEYS), TODAY))
+        self.assertIsNone(P._fresh(self.repo, self.public()))                                           # 1 → 2 — 올린다
+
+
 class RuleTest(unittest.TestCase):
     """약속의 규칙마다 하나씩 어겨 본다 — 걸린 규칙 이름(why)이 그 규칙이어야 한다(다른 검사에 우연히 걸린 것이 아니게)."""
 
     def test_each_file_rule(self):
         base = source()
         cases = {
-            "schema": [dict(base, schema="people-remarks/2"), {k: v for k, v in base.items() if k != "held"}, dict(base, extra=1),
-                       dict({k: v for k, v in base.items() if k != "generated_at"}, asof="2026-11-04"), []],
+            "schema": [dict(base, schema="people-remarks/3"), {k: v for k, v in base.items() if k != "held"}, dict(base, extra=1),
+                       dict({k: v for k, v in base.items() if k != "generated_at"}, asof="2026-11-04"), [],
+                       {k: v for k, v in base.items() if k != "sources"},                 # 2인데 sources가 없다
+                       dict(base, schema=P.SCHEMAS[0]), dict(source_v1(), sources={}), dict(base, schema=None)],
             "generated_at": [dict(base, generated_at="2026-11-04T13:05:12"), dict(base, generated_at="2026-11-04 13:05:12+09:00"),
                              dict(base, generated_at="2026-11-04T25:05:12+09:00"), dict(base, generated_at=20261104)],
             "window_from": [dict(base, window_from="2026-11-05"), dict(base, window_from="2024-11-04")],
@@ -1014,7 +1079,7 @@ class DataFileTest(unittest.TestCase):
         with open(DATA_FILE, "rb") as f:
             raw = f.read()
         doc = P.check_public(raw, file_keys(raw, P.roster(REPO)), datetime.date.today())
-        self.assertEqual(list(doc), list(P.PUBLIC_KEYS))
+        self.assertEqual(list(doc), list(P.PUBLIC_KEYS if doc["schema"] == P.SCHEMA else P.PUBLIC_KEYS_V1))   # 전환기 — 1도 된다
 
 
 class RosterRemovalTest(unittest.TestCase):
