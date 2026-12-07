@@ -587,7 +587,7 @@ test('collectors that are all down replace the count, and the empty body says th
   assert.equal(count, '마지막 확인 2026-11-04(내용이 같으면 5~7일마다 갱신) · 출처 수집 중단 — wb: no_preview(2026-11-01부터) · rss: fetch(2026-11-02부터) · 보류 0');
   assert.doesNotMatch(count, /0건/);
   assert.match(t.strip().textContent, /출처 수집 중단 — 새 발언을 볼 수 없었습니다\(발언이 없었다는 뜻이 아닙니다\)$/);
-  assert.match(byClass(t.strip(), 'rm-count')[0].attrs.title, /wb = 텔레그램 미리보기 속보 · rss = 연준 이사회 · 지역 연은의 연설 · 증언 RSS/);
+  assert.match(byClass(t.strip(), 'rm-count')[0].attrs.title, /wb = 텔레그램 미리보기 속보 · tg = 같은 채널을 전용 계정의 텔레그램 클라이언트로 읽은 속보 · rss = 연준 이사회 · 지역 연은의 연설 · 증언 RSS/);
   assert.match(t.sec().textContent, /자동 분류 발언 없음 — 지금 출처 수집 중단\(wb: no_preview\(2026-11-01부터\) · rss: fetch\(2026-11-02부터\)\)이라 새 발언을 볼 수 없음$/);
   // 옛 발언이 남아 있어도 셈 자리는 '중단'(옛 발언은 그대로 보인다)
   const kept = boot(file2(MANY, down), '', null, AT);

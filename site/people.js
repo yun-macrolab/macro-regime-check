@@ -1157,7 +1157,7 @@ function paintStrip() {
   if (!box) { box = el("section", { id: "rm-strip", class: "rm-strip", "aria-labelledby": "h-rm-strip" }); $("caveat").after(box); }
   const ok = remarks.state === "ok", list = ok ? remarks.list.slice(0, RM.strip) : [];
   const head = el("div", { class: "rm-strip-h" }, el("h2", { id: "h-rm-strip", text: "최근 발언 — 기준선 대비(자동 분류)" }),
-    ok ? el("span", { class: "rm-count", title: "보류 = 내보내지 않은 발언(화자 확인 대기 · 사람이 내린 것). 노트북에서 평일 저녁에 다시 확인합니다 — 내용이 바뀌면 그날, 같으면 5~7일마다 이 날짜만 새로 적습니다. 10일 넘게 그대로면 갱신이 멈춘 것입니다. 출처: wb = 텔레그램 미리보기 속보 · rss = 연준 이사회 · 지역 연은의 연설 · 증언 RSS — '출처 수집 중단'은 발언이 없었다는 뜻이 아니라 수집기가 볼 수 없었다는 뜻입니다.",
+    ok ? el("span", { class: "rm-count", title: "보류 = 내보내지 않은 발언(화자 확인 대기 · 사람이 내린 것). 노트북에서 평일 저녁에 다시 확인합니다 — 내용이 바뀌면 그날, 같으면 5~7일마다 이 날짜만 새로 적습니다. 10일 넘게 그대로면 갱신이 멈춘 것입니다. 출처: wb = 텔레그램 미리보기 속보 · tg = 같은 채널을 전용 계정의 텔레그램 클라이언트로 읽은 속보 · rss = 연준 이사회 · 지역 연은의 연설 · 증언 RSS — '출처 수집 중단'은 발언이 없었다는 뜻이 아니라 수집기가 볼 수 없었다는 뜻입니다.",
       text: `마지막 확인 ${remarks.asof}(내용이 같으면 5~7일마다 갱신) · `
         + (rmBlind() ? `출처 수집 중단 — ${rmDown()}` : `${remarks.list.length}건`) + ` · 보류 ${remarks.held}`
         + (!rmBlind() && rmDown() ? ` · 일부 출처 중단(${rmDown()})` : "")
