@@ -476,13 +476,15 @@ def _cluster(idx, items, sim):
     return {**draft, "nums": _shared_nums(its) if draft["terms"] else []}
 
 
-def cluster_posts(doc, status, hidden=()):
+def cluster_posts(doc, status, hidden=(), track=None):
     """posts.json의 자료 + collect_status.json의 자료 → clusters.json의 자료. 입력은 고치지 않는다.
-    hidden(숨긴 채널 이름들)의 글은 처음부터 뺀다 — 묶지도 세지도 않는다. 수집 상태에 없는 채널의 글이 있으면 ValueError."""
+    hidden(숨긴 채널 이름들)의 글은 처음부터 뺀다 — 묶지도 세지도 않는다. 수집 상태에 없는 채널의 글이 있으면 ValueError.
+    track(갈래 이름 — R.TRACKS)을 주면 그 갈래 채널의 글만 묶는다(다른 갈래의 글은 숨긴 채널의 글처럼 처음부터 없는 셈이다).
+    None이면 갈래를 가르지 않는다(나누기 전의 동작 — 테스트와 견줄 때)."""
     roles = {c["ch"]: (c["group"], c["role"]) for c in status["channels"]}
     if any(p["ch"] not in roles for p in doc["posts"]):
         raise ValueError("수집 상태에 없는 채널의 글이 있음")
-    hidden = set(hidden)
+    hidden = set(hidden) | ({c["ch"] for c in status["channels"] if R.track_of(c) != track} if track else set())
     posts = sorted((p for p in doc["posts"] if p["ch"] not in hidden), key=lambda p: (p["at"], p["ch"], p["id"]))
     footers, dropped, kept = footer_links(posts), dict.fromkeys(R.DROP_CODES, 0), []
     for p in posts:
@@ -499,6 +501,13 @@ def cluster_posts(doc, status, hidden=()):
     clusters = sorted((_cluster(idx, items, sim) for idx in by.values()), key=lambda c: (c["first_at"], c["seed"]["ch"], c["seed"]["id"]))
     return {"schema": S.SCHEMA, "edition": doc["edition"], "window": dict(doc["window"]), "collected_at": doc["collected_at"],
             "stats": {"posts": len(posts), "kept": len(kept), "dropped": dropped}, "clusters": clusters}
+
+
+def split_tracks(doc, status, hidden=()):
+    """두 갈래로 따로 묶는다(2026-12-08) → clusters.json의 자료. 본문(stats · clusters)은 채권 갈래 — 갈래를 나누기 전의 문서와 꼴이
+    같고, 투자+AI 갈래 채널의 글을 처음부터 뺀 것만 다르다. invest = 투자+AI 갈래의 글만 같은 규칙으로 묶은 것."""
+    bond, inv = cluster_posts(doc, status, hidden, "bond"), cluster_posts(doc, status, hidden, "invest_ai")
+    return {**bond, "invest": {"stats": inv["stats"], "clusters": inv["clusters"]}}
 
 
 # ---------- 일정 (점수의 E · '내일 볼 것'이 쓴다) ----------
@@ -582,11 +591,12 @@ def main(argv=None):
     if (doc["edition"], doc["window"]) != (status["edition"], status["window"]):
         raise ValueError("posts.json과 collect_status.json의 판이 다름")
     hold = S.validate_overrides(S.read_json(a.overrides, EMPTY_OVERRIDES)) if a.overrides else EMPTY_OVERRIDES
-    out = S.validate_clusters_doc(cluster_posts(doc, status, hold["hide_channels"]))
+    out = S.validate_clusters_doc(split_tracks(doc, status, hold["hide_channels"]))
     S.write_json(os.path.join(a.work, "clusters.json"), out)
-    st = out["stats"]
+    st, inv = out["stats"], out["invest"]
     S.report("digest_cluster", posts=st["posts"], kept=st["kept"], dropped=sum(st["dropped"].values()), clusters=len(out["clusters"]),
-             joined=sum(len(c["members"]) > 1 for c in out["clusters"]))
+             joined=sum(len(c["members"]) > 1 for c in out["clusters"]), inv_posts=inv["stats"]["posts"],
+             inv_clusters=len(inv["clusters"]), inv_joined=sum(len(c["members"]) > 1 for c in inv["clusters"]))
     return 0
 
 

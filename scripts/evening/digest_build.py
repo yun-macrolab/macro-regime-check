@@ -58,6 +58,7 @@ import digest_schema as S
 import digest_score as SC
 
 TH = S.TH
+TI = R.TH_INVEST
 EMPTY_STATE = {"schema": S.SCHEMA, "edition": None, "base": None}
 EMPTY_OVERRIDES = {"schema": S.SCHEMA, "withdraw": False, "hide_ids": [], "hide_channels": []}
 OTHER_CELL = {"factor": "기타", "region": "글로벌"}      # 사전 낱말이 하나도 없는 묶음(채권 채널이 혼자 쓴 글 등)이 가는 칸
@@ -174,6 +175,55 @@ def _pick(clusters, short):
     return ([] if short else must), rest
 
 
+# ---------- 투자+AI 갈래 (2026-12-08) ----------
+
+def _bundle(c, date, members, topics, seen):
+    """투자+AI 갈래의 묶음 → 판의 묶음 하나(보이는 원천 글이 없으면 None). 낱말은 꼭 볼 것과 같은 규칙(_shown_terms — 여러 채널이면
+    두 곳 이상이 쓴 것)으로 TI terms_max개까지, 링크는 원천 채널마다 하나(전달 아닌 글 → 애널 → 개인 → 이른 글) TI links_max개까지.
+    topics · seen = 직전 판의 이 갈래 기록(inv_topics · inv_seen) — 대표 낱말이 견줄 수 있는 것이면 prev(그때의 채널 수) 또는 new."""
+    if not any(m["role"] == "source" for m in members):
+        return None
+    seed, terms = S.seed_of(members), _shown_terms(c, TI["terms_max"])
+    by = {S.post_url(m["ch"], m["id"]): m for m in members}
+    links = [{**ln, **{k: v for k, v in _more(by[ln["url"]], set(), 0).items() if k != "more"}}
+             for ln in S.pick_links(members, TI["links_max"], TI["links_max"])]
+    ats = sorted(m["at"] for m in members)
+    lead = terms[0] if terms and R.comparable(terms[0]) else None
+    old = topics.get(S.topic_key(lead)) if lead else None
+    new = bool(lead and not old and seen and S.topic_key(lead) not in seen)
+    return {"id": S.item_id(date, seed["ch"], seed["id"]), "key": c["key"], "terms": terms, "coverage": dict(c["coverage"]),
+            "s": c["score"]["total"], "links": links, "span": {"from": ats[0], "to": ats[-1], "posts": len(members)},
+            **({"prev": dict(old)} if old else {}), **({"new": True} if new else {})}
+
+
+def _invest(scored, sources, overrides, base):
+    """판의 invest_ai 칸 → {"posts", "clusters", "truncated", "bundles"} | None(점수 자료에 갈래가 없다 — 나누기 전의 자료).
+    지금 목록에서 투자+AI 갈래의 원천 · 주제 한정 · 속보형 · 참고 채널로 있는 글만 보이고(_visible), 숨긴 채널 · 항목은 뺀다.
+    점수순(같으면 이른 묶음) TI bundles_max개까지 — truncated는 크기 상한에 걸려 줄인 수(edition이 정한다, 여기서는 0)."""
+    part = scored.get("invest")
+    if part is None:
+        return None
+    roles, hidden = C.roles_of(sources), set(overrides["hide_channels"])
+    hidden |= {c["handle"] for c in sources["channels"] if R.track_of(c) != "invest_ai"}
+    whole = bool(base) and base.get("read_to", base["window"]["to"]) == base["window"]["to"]
+    topics = {t["key"]: {"date": base["date"], **{g: t[g] for g in R.GROUPS}} for t in (base or {}).get("inv_topics", [])}
+    seen = frozenset((base or {}).get("inv_seen", ())) if whole else frozenset()
+    picked = sorted((c for c in part["clusters"] if c["pick"] == "rest"),
+                    key=lambda c: (-c["score"]["total"], c["first_at"], c["seed"]["ch"], c["seed"]["id"]))
+    out = []
+    for c in picked:
+        x = _bundle(c, scored["edition"], _visible(c, roles, hidden), topics, seen)
+        if x and x["id"] not in overrides["hide_ids"]:
+            out.append(x)
+    return {"posts": part["stats"]["posts"], "clusters": sum(any(m["role"] == "source" for m in c["members"]) for c in part["clusters"]),
+            "truncated": 0, "bundles": out[:TI["bundles_max"]]}
+
+
+def _cut_invest(inv, n):
+    """투자+AI 칸에서 점수가 낮은 묶음부터 덜어 낸 것(묶음 n개만 남긴다)."""
+    return {**inv, "truncated": inv["truncated"] + len(inv["bundles"]) - n, "bundles": inv["bundles"][:n]}
+
+
 # ---------- 속보형 · 개인 단독 · 참고 · 내일 볼 것 ----------
 
 def _row(m):
@@ -277,8 +327,9 @@ def _gloss(d, wide):
     return R.glosses(S.shown_terms(d if wide else {**d, "rest": [], "wire": none, "solo": none}))
 
 
-def _doc(scored, collect, parts, cut, slim=False, wide=True):
-    """재료 → 판. 나머지 표는 점수순 재료의 뒤에서 cut줄을 줄이고 8칸 순서로 묶는다. slim = 풀이·단독 줄을 덜어 낸 판(알림 줄)."""
+def _doc(scored, collect, parts, cut, slim=False, wide=True, inv=None):
+    """재료 → 판. 나머지 표는 점수순 재료의 뒤에서 cut줄을 줄이고 8칸 순서로 묶는다. slim = 풀이·단독 줄을 덜어 낸 판(알림 줄).
+    inv = 투자+AI 칸(없으면 칸째 없다 — 갈래를 나누기 전의 자료)."""
     health, cs = S.coverage_verdict(collect["channels"]), scored["clusters"]
     status = "short" if health["verdict"] == "short" else "ok"
     kept = parts["rest"][:len(parts["rest"]) - cut]
@@ -293,7 +344,7 @@ def _doc(scored, collect, parts, cut, slim=False, wide=True):
          "head": parts["head"], "notes": _notes(status, parts, collect, cut, missing, slim), "must": parts["must"],
          "rest": [g for g in groups if g["items"]], "wire": parts["wire"], "solo": parts["solo"], "context": parts["context"],
          "tomorrow": parts["tomorrow"], "youtube": {"enabled": False, "rows": []}}
-    return {**d, "gloss": _gloss(d, wide)}
+    return {**d, **({"invest_ai": inv} if inv is not None else {}), "gloss": _gloss(d, wide)}
 
 
 def _seen(d):
@@ -302,11 +353,12 @@ def _seen(d):
     return sorted({S.topic_key(t) for x in items for t in x["terms"]})[:TH["seen_max"]]
 
 
-def _topics(d):
+def _topics(d, items=None):
     """이 판 항목들의 견줄 수 있는 대표 낱말(R.comparable)마다 낱말 id(해시)와 그때 센 채널 수 — 같은 낱말의 항목이 여럿이면 가장 많은 곳이
-    다룬 것. 다음 판의 prev가 읽는다. 낱말 글자는 상태 기록에 두지 않는다(사전을 고쳐도 지난 상태가 검사에서 떨어지지 않게)."""
+    다룬 것. 다음 판의 prev가 읽는다. 낱말 글자는 상태 기록에 두지 않는다(사전을 고쳐도 지난 상태가 검사에서 떨어지지 않게).
+    items를 주면 그 항목들로 센다(투자+AI 갈래의 묶음 — inv_topics)."""
     best = {}
-    for x in d["must"] + [x for g in d["rest"] for x in g["items"]]:
+    for x in d["must"] + [x for g in d["rest"] for x in g["items"]] if items is None else items:
         cov = {g: x["coverage"][g] for g in R.GROUPS}
         lead = x["terms"][0] if x["terms"] and R.comparable(x["terms"][0]) else None
         if lead and sum(cov.values()) > sum(best.get(lead, {"none": -1}).values()):
@@ -319,15 +371,23 @@ def edition(scored, collect, sources, overrides, base=None, calendar=None):
     나머지·단독 줄에만 나온 낱말의 풀이 → 단독 줄(채널당 3 → 1 → 0줄) → 나머지 표(점수가 낮은 줄부터) → 남은 풀이.
     채권 채널의 글(나머지 표)이 날마다 같은 풀이나 개인 채널의 단독 줄에 밀려 빠지지 않게 한다."""
     fits = lambda d: len(S.dump(d).encode("utf-8")) <= C.EDITION_BYTES
+    inv = _invest(scored, sources, overrides, base)
+    if inv is not None:                                  # 투자+AI 칸을 먼저 덜어 낸다 — 채권 갈래(기존 칸)가 이 칸 때문에 줄지 않게
+        parts, _ = _guard(_parts(scored, collect, sources, overrides, base, None, calendar)[0], sources)
+        first = _doc(scored, collect, parts, max(0, len(parts["rest"]) - TH["rest_max"]))
+        n = len(inv["bundles"])
+        while n and not fits({**first, "invest_ai": _cut_invest(inv, n)}):
+            n -= 1
+        inv = _cut_invest(inv, n)
     for level, (wide, rows) in enumerate(SLIM):
         parts, trace = _parts(scored, collect, sources, overrides, base, rows, calendar)
         parts, dropped = _guard(parts, sources)
         cut = max(0, len(parts["rest"]) - TH["rest_max"])
-        d = _doc(scored, collect, parts, cut, level > 0, wide)
+        d = _doc(scored, collect, parts, cut, level > 0, wide, inv)
         if fits(d):
             return d, trace, dropped
     for cut in range(cut + 1, len(parts["rest"]) + 1):
-        d = _doc(scored, collect, parts, cut, True, False)
+        d = _doc(scored, collect, parts, cut, True, False, inv)
         if fits(d):
             return d, trace, dropped
     d = {**d, "gloss": []}
@@ -354,9 +414,12 @@ def _snap(d, trace, collect, base):
     streak = C.next_streak(d["status"], len(d["must"]), bond_new, base["empty_streak"] if base else 0)
     must = [{"id": x["id"], "keys": list(trace[x["id"]]["keys"]), "c": trace[x["id"]]["score"]["C"]} for x in d["must"]]
     before = (base.get("read_to") or base["window"]["to"]) if base else d["window"]["from"]
+    inv = d.get("invest_ai")
+    mine = {} if inv is None else {"inv_topics": _topics(d, inv["bundles"]),
+                                   "inv_seen": sorted({S.topic_key(t) for x in inv["bundles"] for t in x["terms"]})[:TH["seen_max"]]}
     return {"date": d["date"], "window": dict(d["window"]), "collected_at": d["collected_at"], "empty_streak": streak,
             "must": must, "channels": chans, "read_to": before if d["status"] == "short" else d["window"]["to"], "topics": _topics(d),
-            "seen": _seen(d)}
+            "seen": _seen(d), **mine}
 
 
 def _trim(snap, handles):
@@ -419,7 +482,8 @@ def blank(now, state, handles):
     """내리기 전용 → {파일 이름: 자료}. 빈 판, 이 판만 든 목차, 꼭 볼 것의 id를 지운 상태 기록(창과 채널별 글 번호는 남긴다)."""
     d = S.blank_digest(now)
     date, at = d["date"], d["collected_at"]
-    clean = {k: (None if state[k] is None else {**_trim(state[k], handles), "must": [], "topics": [], "seen": []})
+    clean = {k: (None if state[k] is None else {**_trim(state[k], handles), "must": [], "topics": [], "seen": [],
+                                                **({"inv_topics": [], "inv_seen": []} if "inv_topics" in state[k] else {})})
              for k in ("edition", "base")}
     index = {"schema": S.SCHEMA, "updated_at": at, "latest": date, "editions": [C.index_row(d)]}
     return {"digest.json": d, f"digest/{date}.json": d, "digest_index.json": index, "digest_state.json": {"schema": S.SCHEMA, **clean},

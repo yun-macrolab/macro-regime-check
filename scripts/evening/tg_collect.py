@@ -423,7 +423,8 @@ def _row(chan, got, anchor, win):
     return {"ch": chan["handle"], "group": chan["group"], "role": chan["role"], "ok": ok, "code": got["code"], "pages": got["pages"],
             "posts": len(posts), "with_text": sum(bool(p["text"]) for p in posts), "in_window": len(_inside(posts, win)),
             "last_post": last["id"] if last else keep["last_post"], "last_at": last["at"] if last else keep["last_at"],
-            "title_sha": got["sha"], "fail_streak": 0 if ok else min(keep["fail_streak"] + 1, 9_999)}
+            "title_sha": got["sha"], "fail_streak": 0 if ok else min(keep["fail_streak"] + 1, 9_999),
+            **({"track": chan["track"]} if "track" in chan else {})}       # 갈래 — 목록에 적혀 있을 때만(없으면 R.track_of의 기본값)
 
 
 def _inside(posts, win):

@@ -268,10 +268,12 @@ class SourceTest(unittest.TestCase):
         # 800줄 → 860줄 · 68KB → 74KB(2026-11-28, E2+E3 합침): E2의 항목 안내(관련 화면 · 다가오는 일정 · 직전 판 표시)와 그 안내 문단(+50줄 · +4KB),
         # E3의 오늘 판 한 단락(overview)을 붙이는 규칙 · 2차 가드 · 그리기와 넓힌 범위(10개 · 두세 문장 · 한 단락) 안내 문장(+20줄 · +3KB)이 함께 들어왔다
         # — 합친 실제 크기 846줄 · 72.8KB에 조금 여유를 둔 값
-        self.assertLessEqual(JS.count("\n"), 860)
+        # 860줄 → 920줄 · 74KB → 80KB(2026-12-08): 투자+AI 갈래 절(갈래 판정 · 키워드와 요약의 2차 가드 · 링크 묶음 그리기 · 안내 문장)이
+        # 들어왔다 — 실제 크기 911줄 · 78.7KB에 조금 여유를 둔 값
+        self.assertLessEqual(JS.count("\n"), 920)
         # 60KB → 64KB(2026-10-08 밤): 지문 표 둘(풀이 138개 · 사전 낱말 168개, 합쳐 2.6KB)이 들어왔다 — 화면이 낱말·풀이를 사전과 견주려면 필요하다
         # 64KB → 68KB(2026-10-09): AI 요약 층을 붙이는 규칙 · 문장의 2차 가드와, 그 방식을 사실대로 적은 안내 문단(한글 1.5KB)이 들어왔다
-        self.assertLess(len(JS.encode("utf-8")), 74_000)
+        self.assertLess(len(JS.encode("utf-8")), 80_000)
 
     @unittest.skipUnless(NODE, "node가 없다")
     def test_node_accepts_the_syntax(self):

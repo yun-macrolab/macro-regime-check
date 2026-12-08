@@ -643,6 +643,31 @@ def picks():
     return K.picks_doc(EDITION, PICKS_AT, "claude-fx-1", asked, facts, {"number": 1})
 
 
+# ---------- 투자+AI 갈래 (2026-12-08) ----------
+# 지어낸 판의 invest_ai 칸은 손으로 쓰지 않고 실제 단계(digest_cluster.split_tracks → digest_score → digest_build._invest)로 만든다.
+# digest()는 갈래를 나누기 전의 꼴 그대로 둔다(옛 판 · 옛 화면 테스트) — 갈래를 실은 판은 digest_invest()
+KW_FACTS = (("Capex 가이던스", "빅테크 설비투자는 85조원으로 제시됐다.", [["fxanal4", 905], ["fxpers4", 41]]),
+            ("CPI", "미국 9월 CPI는 3.1%로 나왔다.", [["fxanal2", 77], ["fxpers2", 912]]))
+
+
+def invest_ai():
+    import digest_build as B
+    import digest_cluster as DC
+    import digest_score as DS
+    scored = DS.score_doc(DC.split_tracks(posts_doc(), collect_status()), calendar(), korea(), state())
+    return B._invest(scored, sources(), overrides(), None)
+
+
+def digest_invest():
+    return {**digest(), "invest_ai": invest_ai()}
+
+
+def picks_invest(keywords=KW_FACTS, code="ok"):
+    """picks에 투자+AI 키워드를 실은 것 — 키워드 · 요약 · 근거 글은 위의 지어낸 것(근거 글 본문에 키워드와 숫자가 있다)."""
+    rows = [{"kw": kw, "summary": s, "src": src, "n_ch": len({c for c, _ in src})} for kw, s, src in keywords]
+    return {**picks(), "invest_ai": K.invest_doc(K.invest_board(digest_invest()), "claude-sonnet-5-5", code if rows else "none", rows)}
+
+
 # ---------- korea.json에서 저녁판이 읽는 칸만 (지어낸 금리) ----------
 
 def _series(last_day, last, prev_chg_bp, n=70):

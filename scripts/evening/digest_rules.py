@@ -42,6 +42,24 @@ ROLES = {"source": "원천", "wire": "속보형", "topic": "주제 한정", "con
 TOPIC_TAG = "ai"         # 주제 한정(topic) 채널은 이 꼬리표가 붙은 낱말이 있는 묶음에서만 센다
 RATE_TAG = "rate"        # 금리 변동 가산(M)은 채권 채널 + 이 꼬리표가 붙은 낱말이 있는 묶음에만
 
+# ---------- 갈래(track) — 2026-12-08 저녁판을 두 갈래로 나눔(운영자 결정) ----------
+# bond       채권 그룹 전부 + 거시 애널 셋(TRACK_BOND_ANALYSTS). 지금 규칙 · 사전 · 문턱 · 꼭 볼 것 · 나머지 표 · AI 요약을 그대로 쓴다 —
+#            판의 기존 칸(must · rest · wire · solo · context)은 이 갈래의 글로만 만든다(채널 구성이 바뀐 것 말고 동작은 같다)
+# invest_ai  나머지 애널 + 개인 채널 전부(role off는 지금처럼 요청하지 않는다). 따로 묶고 따로 점수를 매겨(TH_INVEST — 채권 전제가 없다)
+#            판의 invest_ai 칸에 묶음(bundles)만 싣는다. 키워드와 짧은 요약은 PC의 Sonnet이 따로 뽑는다(evening_llm.keywords)
+# 정식 자리는 sources.json 채널의 track 칸이다. 칸이 없으면 track_of의 기본값: 아래 대응표 → group(bond → bond, 나머지 → invest_ai).
+# group(bond · analyst · personal)은 링크 순서 · 알림 문턱(fail_streak · 수집 부족의 채권 곳 수)에 그대로 쓴다
+TRACKS = ("bond", "invest_ai")
+TRACK_BOND_ANALYSTS = ("lim_econ", "samsung_macro", "toptownquant")     # 채권 갈래로 가는 거시 애널(한화 경제 · 삼성 매크로 · DAOL 탑다운)
+
+
+def track_of(ch):
+    """채널(sources.json의 채널 · collect_status의 채널 · 묶음의 글 — handle 또는 ch, group, 있으면 track) → 갈래 이름."""
+    if ch.get("track") is not None:
+        return ch["track"]
+    name = ch.get("handle", ch.get("ch"))
+    return "bond" if ch.get("group") == "bond" or name in TRACK_BOND_ANALYSTS else "invest_ai"
+
 # ---------- 숫자 표 (점수 규칙은 digest_score.py 머리말) ----------
 
 TH = {
@@ -138,10 +156,30 @@ TH = {
     "overview_chars": 300, "overview_min_chars": 60, "overview_sentences": 4, "overview_sentences_min": 2, "overview_items_min": 2,
     "copy_run": 20, "copy_gram": 3, "copy_ratio": 0.6, "copy_stems": 5, "copy_piece": 10, "copy_cover": 0.5,
     "num_ctx_chars": 12, "picks_bytes_max": 20_000,
+    # 투자+AI 갈래 키워드의 요약(2026-12-08): 한 문장(kw_sentences) fact_min_chars~kw_summary_chars자 — 꼴 검사가 이 이름으로 읽는다(나머지는 TH_INVEST)
+    "kw_summary_chars": 120, "kw_sentences": 1,
     # 규칙판 실행을 시작하기(--dispatch): 판 날짜가 평일이고 KST 자정에서 dispatch_from_min분(17:30) 뒤부터, 그 판이 아직 안 올라왔을 때만.
     # 같은 때의 규칙(digest_base.in_evening)으로 Actions의 예약 수집도 판의 저녁 밖이면 건너뛴다
     # 기다리기: dispatch_poll_s초마다 보고 dispatch_wait_s초까지
     "dispatch_from_min": 1050, "dispatch_poll_s": 30, "dispatch_wait_s": 720,
+}
+
+# 투자+AI 갈래의 숫자(2026-12-08) — 채권 전제(채권 가중 · gate_bond_alone_e · gate_num_s · '채권이나 애널 1곳' 조건 · rest_s_groups의 채권 ·
+# min_bond_ok)가 없다. 묶기(digest_cluster)는 같은 규칙으로 이 갈래의 글만 묶고, 점수는 C(아래 w) + K(사전 낱말 등급) + E(일정) − P(전달 ·
+# C급만 · 기타 칸)만 매긴다(X · M은 채권 채널이 있어야 하는 항이라 0). 묶음(bundle) = 센 채널이 gate_sources곳 이상이고 S가 gate_s 이상.
+# 1.5는 '두 곳이 직접 썼다'(같은 그룹 둘 1.0 + 0.5 · 애널 + 개인 2.0)이다 — 한 곳이 전달로만 낀 묶음(1.0 + 0.25)은 들지 않는다.
+# 근거의 한계: 공개된 판(12-03 · 12-04 · 12-07)에는 원문도 게이트에서 떨어진 묶음도 남지 않아 이 갈래만의 묶음 수를 다시 셀 수 없다.
+# 공개 항목 가운데 이 갈래 채널만 걸린 줄은 판마다 0~2줄(README '저녁판' 갈래 절의 표), 지어낸 판에서는 묶음 9개 가운데 2개가 든다.
+# 그래서 이 값은 '두 곳 이상 직접'이라는 뜻으로 정한 시작값이고, 실제 판 몇 번의 invest_ai.clusters · bundles를 보고 다시 정한다.
+# 판에는 점수순 bundles_max묶음까지, 묶음마다 링크 links_max개(채널마다 하나)까지 싣는다. 크기 상한(36KB)에 걸리면 이 칸부터 줄인다.
+# 키워드(kw_ — PC의 Sonnet 호출): 이 갈래 채널의 미리보기 한 쪽(kw_requests요청까지)에서 판의 창 안 글을 kw_posts_max개(최근 것부터)까지,
+# 글마다 kw_post_chars자까지 건넨다. 키워드는 kw_max개까지, 키워드 글자는 kw_chars자까지, 근거 글은 kw_src_max개까지, 요약은
+# 한 문장(kw_sentences) kw_summary_chars자까지 — 문장 검사는 AI 요약과 같은 digest_picks.fact_code를 통과해야 한다
+TH_INVEST = {
+    "w": {"bond": 0.0, "analyst": 1.0, "personal": 1.0},
+    "gate_sources": 2, "gate_s": 1.5, "bundles_max": 12, "links_max": 4, "terms_max": 3,
+    "kw_max": 10, "kw_chars": 20, "kw_src_max": 6,
+    "kw_posts_max": 60, "kw_post_chars": 800, "kw_requests": 16, "kw_timeout_s": 180,
 }
 
 # ---------- 분류 8칸 (요인 × 지역 — 주간 시트 7행 + 기타) ----------

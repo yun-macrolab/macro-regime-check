@@ -58,6 +58,8 @@ window.Evening = (() => {
     "view_phrases": {"screens": "관련 화면", "soon": "다가오는 일정: {md} {term}", "since_new": "새로 나옴",
       "since_prev": "직전 판에도 있음(채널 수 {a}→{b})"},
     "sizes": {"짧음": "짧은 글", "보통": "보통 길이", "김": "긴 글"}, "size_short": 200, "size_long": 700,
+    "track_bond_analysts": ["lim_econ", "samsung_macro", "toptownquant"],
+    "kw_max": 10, "kw_chars": 20, "kw_src_max": 6, "kw_summary_chars": 120, "kw_posts_max": 60, "kw_post_chars": 800, "invest_bundles_max": 12, "invest_links_max": 4,
     "official_domains": ["stlouisfed.org", "newyorkfed.org", "kansascityfed.org", "chicagofed.org", "treasury.gov", "treasurydirect.gov",
       "bea.gov", "eia.gov", "boj.or.jp", "mof.go.jp", "stat.go.jp", "europa.eu", "imf.org", "bok.or.kr", "mods.go.kr", "mofe.go.kr",
       "tradedata.go.kr", "nps.or.kr", "hf.go.kr"],
@@ -89,11 +91,12 @@ window.Evening = (() => {
   const SCORE_PARTS = [["C", "다룬 곳"], ["X", "그룹을 넘은 확인"], ["K", "낱말 등급"], ["E", "일정"], ["M", "금리 변동"], ["Y", "유튜브"],
     ["P", "감점"]];
   const HOW = [
-    `텔레그램 공개 채널의 웹 미리보기를 평일 저녁에 읽습니다(예약 ${RULES.run_kst} KST — 늦게 돌거나 같은 판을 다시 계산할 수 있어 실제 수집 시각을 위에 적습니다. AI 요약에 쓸 글이 있는 채널은 운영자 PC가 따로 읽고, 그날 밤과 이튿날 아침에 다시 읽기도 합니다). ` +
+    `텔레그램 공개 채널의 웹 미리보기를 평일 저녁에 읽습니다(예약 ${RULES.run_kst} KST — 늦게 돌거나 같은 판을 다시 계산할 수 있어 실제 수집 시각을 위에 적습니다. AI 요약·AI 키워드에 쓸 글이 있는 채널은 운영자 PC가 따로 읽고, 그날 밤과 이튿날 아침에 다시 읽기도 합니다). ` +
       "로그인하지 않으며 누구나 볼 수 있는 미리보기 쪽만 읽습니다.",
     "채널 글의 문장은 옮겨 싣지 않습니다. 채널 글에서 가져오는 것은 미리 정한 낱말 사전의 낱말과 그 낱말을 쓴 채널 수, 두 곳 이상이 똑같이 쓴 숫자와 단위, " +
       `글을 올린 시각, 글 길이 구간(${RULES.size_short}자 미만 짧은 글 · ${RULES.size_long}자 이상 긴 글), 그 글에서 걸린 사전 낱말의 수, ` +
       "그림·파일이 붙었는지, 원문 링크뿐입니다. " +
+      "다만 '투자+AI' 칸의 'AI 키워드'는 사전 낱말이 아니라 AI가 글에서 골라 낸 낱말입니다. " +
       "다만 속보형·개인 채널이 혼자 쓴 글의 숫자는 한 곳만 쓴 숫자입니다(낱말 바로 곁의 숫자 하나). " +
       "무슨 내용인지는 링크를 눌러 원문에서 읽어 주세요.",
     `'AI 요약' 표시가 붙은 문장은 채널의 글이 아니라 AI(Claude)가 쓴 것입니다. 채권·애널 그룹 원천 채널의 글을 항목마다 ${RULES.llm_posts_max}건까지 읽고 ` +
@@ -101,7 +104,10 @@ window.Evening = (() => {
       "판 맨 위의 '오늘 판 한 단락'은 AI가 이렇게 실린 문장과 규칙판의 낱말·숫자만 보고 쓴 것입니다(채널 글을 더 읽지 않습니다). " +
       "원문과 길게 겹치지 않는지, 숫자와 단위가 원문에 있는지, 정해 둔 권유·전망 표현이 없는지 같은 " +
       "자동 검사를 통과한 문장만 싣습니다(짧은 어구는 원문과 겹칠 수 있습니다). 그래도 뜻이 틀릴 수 있습니다 — 원문에서 확인해 주세요. 요약은 운영자의 PC에서 따로 만들어 " +
-      "올리므로 문장이 없는 날과 항목이 있습니다. 텔레그램 약관은 플랫폼에서 얻은 자료를 AI에 쓰는 것을 제한합니다 — 채널 운영자가 요청하면 그 채널을 내립니다(아래 '삭제·정정 요청').",
+      "올리므로 문장이 없는 날과 항목이 있습니다. " +
+      `'투자+AI' 칸의 'AI 키워드'는 이와 따로, 애널·개인 채널의 전달 아닌 글을 판마다 ${RULES.kw_posts_max}건까지(글마다 ${RULES.kw_post_chars}자까지) ` +
+      "AI(Claude)가 읽고 키워드와 한 문장 요약을 뽑은 것입니다 — 같은 자동 검사를 통과한 것만 싣고, AI 요약의 '개인 채널 글은 읽히지 않는다'는 말은 " +
+      "AI 요약에만 해당합니다. 텔레그램 약관은 플랫폼에서 얻은 자료를 AI에 쓰는 것을 제한합니다 — 채널 운영자가 요청하면 그 채널을 내립니다(아래 '삭제·정정 요청').",
     "낱말 풀이는 채널의 글이 아니라 이 사이트가 직접 쓴 한 줄입니다. 낱말의 뜻만 적고(그 글의 내용이 아닙니다) 시세·전망·평가는 담지 않습니다. " +
       "나라를 밝히지 않은 지표는 미국 지표로 셉니다. '공식 자료' 링크는 공공 기관의 쪽이고(첫 쪽일 때도 있습니다), " +
       "'시계열' · '문서 모음' 링크는 세인트루이스 연은이 통계와 문서를 모아 싣는 쪽(FRED · FRASER)입니다 — 민간 기관이 내는 지표도 그 안에 있습니다. " +
@@ -139,6 +145,8 @@ window.Evening = (() => {
   const OFFICIAL_RE = /^https:\/\/((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})\/[A-Za-z0-9._~\/?&=%-]*$/;
   const FACT_RE = new RegExp(`^[가-힣A-Za-z0-9 .,·%()~/+:&-]{${RULES.fact_min_chars},${RULES.fact_chars}}$`);
   const OVERVIEW_RE = new RegExp(`^[가-힣A-Za-z0-9 .,·%()~/+:&-]{${RULES.overview_min_chars},${RULES.overview_chars}}$`);
+  const KW_RE = new RegExp(`^[가-힣A-Za-z0-9][가-힣A-Za-z0-9 .&+/-]{0,${RULES.kw_chars - 1}}$`);             // 투자+AI 키워드(2026-12-08)
+  const KW_SUM_RE = new RegExp(`^[가-힣A-Za-z0-9 .,·%()~/+:&-]{${RULES.fact_min_chars},${RULES.kw_summary_chars}}$`);
   const LINKISH = /https?:|www\.|[A-Za-z0-9-]+\.[A-Za-z]{2,}/i;
   const marks = rows => new Set(rows.join("").match(/.{8}/g));              // 지문 8자씩 이어 붙여 둔 것 → 집합
   const MARKS = marks([...RULES.gloss_marks, ...RULES.legacy_gloss_marks]), TERMS = marks(RULES.term_marks);
@@ -157,6 +165,10 @@ window.Evening = (() => {
   const hhmm = (v, fallback) => (typeof v === "string" && HHMM_RE.test(v) ? v : fallback);
   // AI 요약 문장은 닫힌 값이 아니다 — 꼴을 한 번 더 본다(digest_picks.ok_shape의 앞부분): 길이 · 정해 둔 글자만(제어 문자 · 꺾쇠 · @ · 줄바꿈 없음) · 주소 꼴 없음 · '…다.'로 맺음
   const fact = v => (typeof v === "string" && FACT_RE.test(v) && !LINKISH.test(v) && v === v.trim() && v.endsWith("다.") ? v : null);
+  // 투자+AI 키워드와 그 요약(2026-12-08)도 AI가 쓴 글자다 — 꼴을 한 번 더 본다(digest_picks.kw_form · 요약은 한 문장 '…다.')
+  const kwText = v => (typeof v === "string" && KW_RE.test(v) && !LINKISH.test(v) && v === v.trim() && !v.includes("  ") ? v : null);
+  const kwSummary = v => (typeof v === "string" && KW_SUM_RE.test(v) && !LINKISH.test(v) && v === v.trim() && v.endsWith("다.")
+    && v.indexOf("다.") === v.length - 2 ? v : null);
   // 오늘 판 한 단락(2026-11-28)도 같은 꼴 — 길이만 다르다
   const overviewText = v => (typeof v === "string" && OVERVIEW_RE.test(v) && !LINKISH.test(v) && v === v.trim() && v.endsWith("다.") ? v : null);
   // 숫자 + 허용 단위. 보기 좋게 정수부에 쉼표만 넣는다("4732계약" → "4,732계약")
@@ -313,7 +325,12 @@ window.Evening = (() => {
   function directory(sources) {
     if (!isObj(sources) || !Array.isArray(sources.channels)) return null;
     return new Map(sources.channels.filter(c => isObj(c) && isHandle(c.handle))
-      .map(c => [c.handle, { handle: c.handle, label: label(c.label) || c.handle, group: c.group, role: c.role }]));
+      .map(c => [c.handle, { handle: c.handle, label: label(c.label) || c.handle, group: c.group, role: c.role, track: trackOf(c) }]));
+  }
+  // 갈래(2026-12-08) — 채널의 track 칸, 없으면 거시 애널 셋과 채권 그룹은 bond, 나머지는 invest_ai(digest_rules.track_of와 같다)
+  function trackOf(c) {
+    if (c.track === "bond" || c.track === "invest_ai") return c.track;
+    return c.group === "bond" || RULES.track_bond_analysts.includes(c.handle) ? "bond" : "invest_ai";
   }
   // 그룹·역할 이름 — sources.json의 라벨, 없으면 규칙의 이름
   function names(sources, key) {
@@ -329,7 +346,8 @@ window.Evening = (() => {
       ids: new Set(ok ? ov.hide_ids : []), chans: new Set(ok ? ov.hide_channels : []) };
     // gloss = 이 판의 풀이, used = 화면에 실제로 나간 사전 낱말(풀이 절은 이 낱말의 것만 싣는다 — 숨긴 항목의 낱말은 빠진다), ai = 그려진 요약 문장 수
     return { dir, hide, group: names(m.sources, "groups"), role: names(m.sources, "roles"), gloss: glossary(d), used: new Set(),
-      picks: picksOf(m), overview: overviewOf(m), aiKeys: new Set(), ai: 0, label: ch => (dir && dir.has(ch) ? dir.get(ch).label : ch) };
+      picks: picksOf(m), overview: overviewOf(m), keywords: keywordsOf(m), aiKeys: new Set(), ai: 0,
+      label: ch => (dir && dir.has(ch) ? dir.get(ch).label : ch) };
   }
   // AI 요약 층 → {항목의 key: {fact, src} | null}. 최신 판 화면이고 파일의 판 날짜가 보는 판과 같을 때만(digest_schema.py 머리말 'AI 요약 층' — 파이썬 판은
   // digest_picks.attach. 내린 판은 항목을 그리지 않아 붙일 자리가 없다). 물을 수 있는 수보다 많이 든 파일은 통째로 믿지 않는다. 문장마다 key ·
@@ -342,6 +360,18 @@ window.Evening = (() => {
     for (const x of rows.filter(x => isObj(x) && typeof x.key === "string"))
       got.set(x.key, !got.has(x.key) && read(x.src) && fact(x.fact) ? { fact: x.fact, src: x.src } : null);
     return got;
+  }
+  // 투자+AI 키워드(2026-12-08) → [{kw, summary, src}] | null(파일에 칸이 없거나 보는 판의 것이 아님). 최신 판 화면이고 파일의 판 날짜가 보는
+  // 판과 같을 때만. 키워드마다 꼴(kwText · kwSummary)과 근거 글 1~kw_src_max개([채널, 글 번호], 겹치지 않게)를 보고 어긋난 것은 그것만 뺀다
+  function keywordsOf(m) {
+    const p = m.picks, d = m.digest, inv = isObj(p) ? p.invest_ai : null, rows = list(isObj(inv) ? inv.keywords : null);
+    if (m.past || !d || !isObj(p) || p.schema !== 1 || p.mode !== "ai" || p.date !== d.date || !isObj(inv) || rows.length > RULES.kw_max)
+      return null;
+    const post = s => Array.isArray(s) && s.length === 2 && isHandle(s[0]) && Number.isInteger(s[1]) && s[1] > 0;
+    const read = v => Array.isArray(v) && v.length > 0 && v.length <= RULES.kw_src_max && v.every(post) && new Set(v.map(String)).size === v.length;
+    const seen = new Set();
+    return rows.filter(x => isObj(x) && kwText(x.kw) && kwSummary(x.summary) && read(x.src) && !seen.has(x.kw.toLowerCase())
+      && seen.add(x.kw.toLowerCase())).map(x => ({ kw: x.kw, summary: x.summary, src: x.src }));
   }
   // 오늘 판 한 단락(2026-11-28) → 글자 | null — 실린 문장이 overview_items_min개 이상이고 하나도 빠지지 않은 파일일 때만(그릴 때 overviewNote가 한 번 더 본다)
   const overviewOf = (m, got = picksOf(m), n = list(isObj(m.picks) ? m.picks.items : null).length) =>
@@ -420,7 +450,8 @@ window.Evening = (() => {
     if (m.loading || m.failed) { live.body.replaceChildren(); return; }
     const ctx = context(m), d = m.digest, open = d && !ctx.hide.all;
     // 항목 절을 판 머리보다 먼저 만든다 — 머리의 배지가 그려진 요약 문장 수(ctx.ai)를 쓴다. 풀이 절은 맨 뒤(머리와 항목에 나간 낱말을 다 센 뒤)
-    const secs = (open ? [mustSection, tomorrowSection, restSection, bondSection, sideSection, contextSection] : []).map(f => part(() => f(ctx, d)));
+    const secs = (open ? [mustSection, tomorrowSection, restSection, bondSection, sideSection, contextSection, investSection] : [])
+      .map(f => part(() => f(ctx, d)));
     const top = [d ? () => headBox(ctx, d, m.status) : null, ctx.hide.all ? null : () => editionNav(m.index, d ? d.date : "")].map(part);
     live.body.replaceChildren(...[...top, ...secs, open ? part(() => glossSection(ctx)) : null, part(() => about(ctx, m))].filter(Boolean));
     if (!calm()) {                                                        // 판이 그려질 때 숫자가 한 번 깜박인다(움직임을 껐으면 하지 않는다)
@@ -821,6 +852,44 @@ window.Evening = (() => {
     return rows.length ? section("참고 링크", "점수에 넣지 않는 시황 채널의 글", el("ul", { class: "eve-rows eve-boxed" }, ...rows)) : null;
   }
 
+  // ---------- 투자+AI 갈래 (2026-12-08) ----------
+  // 판의 invest_ai 칸(규칙이 따로 묶은 묶음)과 AI 층의 키워드. 판에 칸이 없으면(갈래를 나누기 전의 판) 절째 없다. 키워드 → 짧은 요약 → 원문 링크(채널
+  // 이름) 순서이고, 링크는 출처 목록의 투자+AI 갈래 채널 · 숨기지 않은 채널의 것만이다 — 링크가 하나도 남지 않은 키워드는 요약도 그리지 않는다
+  const INVEST_NOTE = "애널·개인 채널의 글을 채권 판과 따로 모았습니다. 키워드와 요약은 AI(Claude)가 이 채널들의 글을 읽고 뽑은 것이라 " +
+    "틀릴 수 있습니다 — 원문에서 확인하세요. 투자 권유가 아닙니다.";
+  const investLink = (ctx, ch, url) => (ctx.dir && (ctx.dir.get(ch) || {}).track === "invest_ai" ? source(ctx, ch, url) : null);
+  function kwRow(ctx, k) {
+    const links = k.src.map(([ch, n]) => investLink(ctx, ch, `https://t.me/${ch}/${n}`)).filter(Boolean);
+    if (!links.length) return null;
+    return el("li", {}, el("span", { class: "eve-main" }, el("strong", {}, k.kw)), " ",
+      el("span", { class: "eve-ai eve-ai-row" }, el("span", { class: "eve-ai-tag" }, "AI 키워드"), " ", el("span", { class: "eve-kw-text" }, k.summary)),
+      el("span", { class: "eve-row-links" }, ...links.flatMap((a, i) => (i ? [" · ", a] : [a]))));
+  }
+  function bundleRow(ctx, x) {
+    if (!isObj(x) || typeof x.id !== "string" || ctx.hide.ids.has(x.id)) return null;
+    const terms = list(x.terms).map(term).filter(Boolean), sp = isObj(x.span) ? count(x.span.posts) : null;
+    const links = list(x.links).filter(isObj).slice(0, RULES.invest_links_max).map(l => investLink(ctx, l.ch, l.url)).filter(Boolean);
+    if (!links.length) return null;
+    terms.forEach(t => ctx.used.add(t));
+    return el("li", {}, el("span", { class: "eve-main" }, terms.length ? el("strong", {}, terms.join(" · ")) : "사전 낱말 없음"),
+      coverText(ctx, x.coverage) ? el("span", { class: "eve-meta" }, coverText(ctx, x.coverage)) : null,
+      sp && sp > 1 ? el("span", { class: "eve-meta" }, `글 ${sp}건`) : null,
+      el("span", { class: "eve-row-links" }, ...links.flatMap((a, i) => (i ? [" · ", a] : [a]))));
+  }
+  function investSection(ctx, d) {
+    const inv = isObj(d.invest_ai) ? d.invest_ai : null;
+    if (!inv) return null;
+    const kws = list(ctx.keywords).map(k => quiet(() => kwRow(ctx, k))).filter(Boolean);
+    const bundles = list(inv.bundles).slice(0, RULES.invest_bundles_max).map(x => quiet(() => bundleRow(ctx, x))).filter(Boolean);
+    const fold = kws.length ? { class: "eve-fold" } : { class: "eve-fold", open: "" };
+    return section("투자+AI", "애널·개인 채널 — 키워드 · 짧은 요약 · 원문",
+      el("p", { class: "eve-quiet" }, INVEST_NOTE),
+      kws.length ? el("ul", { class: "eve-rows eve-kw" }, ...kws)
+        : el("p", { class: "empty-state" }, bundles.length ? "키워드 없음 — 아래 링크 묶음만 보여 줍니다." : "키워드 없음 — 이번 판에는 두 곳 이상이 함께 다룬 글 묶음도 없습니다."),
+      bundles.length ? el("details", fold, el("summary", {}, el("strong", {}, "링크 묶음"), ` ${bundles.length}개 · 두 곳 이상이 함께 다룬 글`),
+        el("ul", { class: "eve-rows" }, ...bundles)) : null);
+  }
+
   // ---------- 출처와 수집 방식 ----------
   function channelList(ctx, status) {
     if (!ctx.dir) return el("p", {}, "출처 목록을 읽지 못했습니다.");
@@ -842,5 +911,6 @@ window.Evening = (() => {
       el("h3", {}, "채널 목록"), part(() => channelList(ctx, status)));
   }
 
-  return { setView, _: { editionOf, dueEdition, judge, num, word, term, label, phraseCode, official, fingerprint, fact, overviewText } };
+  return { setView, _: { editionOf, dueEdition, judge, num, word, term, label, phraseCode, official, fingerprint, fact, overviewText, kwText,
+    kwSummary, trackOf } };
 })();

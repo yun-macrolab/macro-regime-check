@@ -44,6 +44,7 @@ import digest_rules as R
 import digest_schema as S
 
 TH = S.TH
+TI = R.TH_INVEST
 AB = ("A", "B")
 RATE_KEYS = ("kr10", "kr3", "us10")          # korea.json 카드의 key — 앞 두 글자가 마감 시각 표(TH close_kst)의 이름이다
 ETC = "기타"
@@ -143,13 +144,13 @@ def coverage(c):
     return {**{g: len(v) for g, v in got.items()}, "wire": len({m["ch"] for m in c["members"] if m["role"] == "wire"})}
 
 
-def c_score(c):
-    """C 다룬 곳."""
+def c_score(c, w=None):
+    """C 다룬 곳. w = 그룹의 첫 채널 가중(기본 TH["w"] — 투자+AI 갈래는 TI["w"])."""
     only_fwd = {}                                          # (그룹, 채널) → 전달로만 참여했는가
     for m in counted(c):
         only_fwd[(m["group"], m["ch"])] = only_fwd.get((m["group"], m["ch"]), True) and m["fwd"]
     total = 0.0
-    for g, w in TH["w"].items():
+    for g, w in (w or TH["w"]).items():
         flags = sorted(f for (group, _), f in only_fwd.items() if group == g)          # 직접 쓴 채널이 앞자리
         part = sum(w * (1 if i == 0 else TH["w_next"]) * (TH["w_fwd_only"] if f else 1) for i, f in enumerate(flags))
         total += min(part, w * TH["w_group_cap"])
@@ -346,6 +347,29 @@ def top_terms(scored):
     return [row[-1] for row in sorted(wide)][:TH["top_terms_max"]]
 
 
+# ---------- 투자+AI 갈래 (2026-12-08) ----------
+
+def score_invest(c, ctx):
+    """투자+AI 갈래의 묶음 하나 — 채권 전제 없이(TI). C(TI["w"]) + K + E − P(전달 · C급만 · 기타 칸). X · M은 채권 채널이 있어야 하는
+    항이라 0이고, '직전 판과 같은 주제' 감점은 두지 않는다(갈래의 꼭 볼 것이 없다). 게이트: 센 채널(원천 + AI 꼬리표 묶음의 주제 한정)
+    TI["gate_sources"]곳 이상 · S TI["gate_s"] 이상 — 사전 낱말 등급 · '채권이나 애널' 조건은 없다. 이유 칩은 붙이지 않는다."""
+    cov = coverage(c)
+    e, _ = e_event(c, ctx["inside"])
+    s = {"C": c_score(c, TI["w"]), "X": 0, "K": k_score(c, ctx["hot"]), "E": e, "M": 0, "Y": 0}
+    flags = p_flags(c, s["C"], None)
+    p = min(sum(TH[k] for k, on in (("p_fwd", flags["fwd"]), ("p_c_only_etc", flags["etc"])) if on), TH["p_cap"])
+    total = round(s["C"] + s["K"] + s["E"] - p, 3)
+    bad = {"sources": len({m["ch"] for m in counted(c)}) < TI["gate_sources"], "score": total < TI["gate_s"]}
+    fails = [code for code in S.GATE_CODES if bad.get(code)]
+    return {**c, "coverage": cov, "score": {"total": total, **s, "P": p, "L": None}, "gate": {"pass": not fails, "fails": fails},
+            "why": [], "pick": "rest" if not fails else "none", "rank": None}
+
+
+def score_invest_doc(part, ctx):
+    """clusters.json의 invest 칸 → scored.json의 invest 칸(묶음마다 점수 · 게이트 · pick rest|none)."""
+    return {"stats": {**part["stats"], "dropped": dict(part["stats"]["dropped"])}, "clusters": [score_invest(c, ctx) for c in part["clusters"]]}
+
+
 # ---------- 문서 ----------
 
 def score_doc(clusters, calendar, korea, state):
@@ -355,9 +379,10 @@ def score_doc(clusters, calendar, korea, state):
     rates = {k: read_rate(korea, k, window) for k in RATE_KEYS}
     ctx = {"inside": inside, "hot": {e["term"] for e in inside}, "rates": rates, "base": S.state_base(state, clusters["edition"])}
     scored = choose([score_cluster(c, ctx) for c in clusters["clusters"]])
+    invest = {"invest": score_invest_doc(clusters["invest"], ctx)} if "invest" in clusters else {}
     return {"schema": S.SCHEMA, "edition": clusters["edition"], "window": dict(window), "collected_at": clusters["collected_at"],
             "stats": {**clusters["stats"], "dropped": dict(clusters["stats"]["dropped"])}, "head": head_of(rates, top_terms(scored)),
-            "tomorrow": tomorrow_of(events, window), "clusters": scored}
+            "tomorrow": tomorrow_of(events, window), "clusters": scored, **invest}
 
 
 def _read_korea(path):
@@ -384,7 +409,8 @@ def main(argv=None):
     picks = [c["pick"] for c in out["clusters"]]
     S.report("digest_score", clusters=len(picks), candidates=sum(c["gate"]["pass"] for c in out["clusters"]), must=picks.count("must"),
              rest=picks.count("rest"), events=sum(event_in(out["window"], e) for e in DC.events_of(calendar, korea)),
-             rates=sum(out["head"][k] is not None for k in RATE_KEYS))
+             rates=sum(out["head"][k] is not None for k in RATE_KEYS),
+             **({"inv_bundles": sum(c["pick"] == "rest" for c in out["invest"]["clusters"])} if "invest" in out else {}))
     return 0
 
 

@@ -462,6 +462,12 @@ def _against_raw(name, d, ix):
         words = set(x["terms"]) | {n["term"] for n in x["nums"]} | {w["term"] for w in x.get("words", [])}
         if not (words <= ix["terms"] and {n["v"] for n in x["nums"]} <= ix["nums"]):
             out.append(_f(name, where, "mismatch", "item"))
+    for i, x in enumerate((d.get("invest_ai") or {"bundles": []})["bundles"]):       # 투자+AI 갈래의 묶음(2026-12-08)
+        where = f"$.invest_ai.bundles[{i}]"
+        out += [_f(name, f"{where}.links[{j}]", "unseen" if p is None else "mismatch", "link")
+                for j, ln in enumerate(x["links"]) for p in [_post_of(ln, ix["by"])] if p is None or not _more_in(ln, p)]
+        if not set(x["terms"]) <= ix["terms"]:
+            out.append(_f(name, where, "mismatch", "item"))
     for side in SIDES:
         for i, r in enumerate(d[side]["rows"]):
             p = _post_of(r, ix["by"])

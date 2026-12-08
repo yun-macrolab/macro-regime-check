@@ -537,12 +537,13 @@ class CliTest(unittest.TestCase):
             self.write(tmp)
             code, out, err = self.call(["--work", tmp])
             self.assertEqual((code, err), (0, ""))
-            self.assertEqual(out, "[digest_cluster] posts=41 kept=36 dropped=5 clusters=18 joined=5\n")
+            # 2026-12-08 갈래 나눔: 본문은 채권 갈래(가짜 채권 5곳의 글 8개), invest는 나머지 33개 — 두 갈래를 합치면 예전 숫자(41 · 36 · 5)
+            self.assertEqual(out, "[digest_cluster] posts=8 kept=8 dropped=0 clusters=5 joined=2 inv_posts=33 inv_clusters=16 inv_joined=3\n")
             with open(os.path.join(tmp, "clusters.json"), encoding="utf-8") as f:
                 text = f.read()
             self.assertEqual(F.leaks(text), [])
             self.assertEqual(S.validate_clusters_doc(S.read_json(os.path.join(tmp, "clusters.json"))),
-                             DC.cluster_posts(F.posts_doc(), F.collect_status()))
+                             DC.split_tracks(F.posts_doc(), F.collect_status()))
             self.assertEqual(sorted(os.listdir(tmp)), ["clusters.json", "collect_status.json", "posts.json"])
 
     def test_hidden_channels_are_left_out_before_clustering(self):
@@ -556,15 +557,15 @@ class CliTest(unittest.TestCase):
             code, out, err = self.call(["--work", tmp, "--overrides", path])
             self.assertEqual((code, err), (0, ""))
             got = S.validate_clusters_doc(S.read_json(os.path.join(tmp, "clusters.json")))
-            self.assertEqual(got, DC.cluster_posts(F.posts_doc(), F.collect_status(), hidden))
+            self.assertEqual(got, DC.split_tracks(F.posts_doc(), F.collect_status(), hidden))
             members = {m["ch"] for c in got["clusters"] for m in c["members"]}
             self.assertTrue(members and not members & set(hidden))
             n_hidden = sum(p["ch"] in hidden for p in F.posts_doc()["posts"])
             self.assertGreater(n_hidden, 0)
-            self.assertEqual(got["stats"]["posts"], 41 - n_hidden)                  # 글 수에도 들지 않는다
+            self.assertEqual(got["stats"]["posts"] + got["invest"]["stats"]["posts"], 41 - n_hidden)    # 글 수에도 들지 않는다
             os.remove(path)                                                          # 파일이 없으면 숨김 없음
             self.assertEqual(self.call(["--work", tmp, "--overrides", path])[1],
-                             "[digest_cluster] posts=41 kept=36 dropped=5 clusters=18 joined=5\n")
+                             "[digest_cluster] posts=8 kept=8 dropped=0 clusters=5 joined=2 inv_posts=33 inv_clusters=16 inv_joined=3\n")
 
     def test_failure_prints_only_the_kind_of_error(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -600,7 +601,7 @@ class CliTest(unittest.TestCase):
                                   capture_output=True, text=True, encoding="utf-8", cwd=S.REPO, timeout=120)
             self.assertEqual((done.returncode, done.stderr), (0, ""))
             self.assertEqual(F.leaks(done.stdout), [])
-            self.assertTrue(done.stdout.startswith("[digest_cluster] posts=41 "))
+            self.assertTrue(done.stdout.startswith("[digest_cluster] posts=8 "))
 
 
 if __name__ == "__main__":

@@ -93,6 +93,8 @@ README의 해당 절, 두 워크플로(`.github/workflows/daily.yml` · `evening
 | `code=context` | 〃 | 물음 말고 다른 것(CLAUDE.md · rules · 플러그인)이 모델에 실렸거나 입력 셈이 이상 — 글을 보내지 않음 | 사용자 설정 · `digest_rules.py`의 `llm_probe_tokens` | 줄의 `ctx=` |
 | `code=account` | 〃 | `MRC_CLAUDE_API_KEY`가 있는데 그 키로 돌지 않음(`key=`가 `api`가 아님) — 글을 보내지 않음 | CLI가 `-p`에서 `ANTHROPIC_API_KEY`를 쓰는지(`claude --version`, 공식 문서 authentication 우선순위) · 관리 설정 · 또는 변수를 지워 로그인으로 | 줄 끝 `key=` |
 | `remap=1`(오류 아님) | 〃 | 부른 모델과 다른 모델이 답함 — 요약은 썼다 | 없음 | `model=` |
+| `kw=ok` · `kw=none` · `kw=skip` · `kw=same`(오류 아님) | make 줄 | 투자+AI 키워드(2026-12-08 — `claude-sonnet-5-5` 따로 한 번): 실림 · 모두 검사에 걸림(`kwd_<사유>=` 개수) · 건넬 글 없음 · 같은 판이라 다시 묻지 않음. 판에 `invest_ai` 칸이 없으면 `kw=` 자체가 없다. `kw_skip=`은 이 판의 `digest_status.json`에서 창 안 글이 0건이라 요청하지 않은 채널 수(`kw_req=` 곁) | 없음 | 화면의 투자+AI 절 |
+| `kw=` 그 밖의 코드(`exit` · `timeout` · `json` · `tools` · `context` · `unread` · `error` …) | 〃 | 키워드 호출만 실패 — 판과 AI 요약은 그대로 나갔고 `digest_picks.json`의 `invest_ai` 칸만 빈다(화면은 '키워드 없음'). 뜻은 위 `code=`와 같다. `kw_why=`는 하위 사유, `kw_kind=`는 예상하지 못한 실패의 종류 | 위 `code=`의 같은 낱말 줄 · 모델 이름은 `--kw-model` | 다음 예약 실행(23:30 · 07:30)이 다시 묻는다 |
 | `code=switch` | 〃 | `EVENING_ENABLED`를 읽지 못함(gh 로그인 · 네트워크) — 아무것도 시작 안 함 | `gh auth status` | 다음 실행 |
 | `code=unread` | 〃 | 채널 미리보기에서 글을 하나도 못 받음 | 없음(일시) | 다음 실행 |
 | `code=blind` | 〃 | 게시 전용 폴더에 `.blind_patterns`가 없거나 문장이 검사어에 걸림 | 그 폴더의 `.blind_patterns`(4절) | 다음 실행 |

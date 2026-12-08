@@ -55,6 +55,14 @@ CHECKS = ("shape", "banned", "copy", "number", "term", "name")      # 검사하�
 CODES = (*CHECKS, "none")
 READ = (("bond", "source"), ("analyst", "source"))                  # 모델에게 읽히는 글의 채널 — 채권 · 애널 원천만
 PICKS_KEYS = ("schema", "date", "made_at", "mode", "model", "basis", "items", "dropped")      # + overview(2026-11-28 — 없어도 읽는다)
+# 투자+AI 갈래의 키워드(2026-12-08 — 없어도 읽는다). 칸: board(규칙판 invest_ai 칸의 지문 — 같으면 다시 묻지 않는다) · model(실제로 답한
+# 모델, 묻지 않았으면 null) · code(KW_STATES — ok 실렸음 · none 모델이 하나도 내지 않았거나 모두 걸림 · skip 읽을 글 없음 · 그 밖은 호출이
+# 실패한 코드) · keywords[{kw, summary, src[[채널, 글 번호]], n_ch}] · dropped(KW_CODES별 개수 — 걸린 키워드)
+INVEST_KEYS = ("board", "model", "code", "keywords", "dropped")
+TI = R.TH_INVEST
+KW_CODES = ("kw", "link", *CHECKS)        # 키워드 글자가 근거 글에 없음 · 근거 글 번호가 물음에 없음 · 요약 문장의 여섯 검사(먼저 걸린 것)
+KW_STATES = ("ok", "none", "skip", "unread", "tools", "context", "tool_use", "stream", "result", "exit", "timeout", "missing", "json",
+             "account", "error")
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\[\]-]{0,63}$")
 
 # ---------- 낱말 (숫자는 digest_rules.TH) ----------
@@ -400,6 +408,103 @@ def overview_code(text, rows, texts, names=()):
     return next((c for c, ok in overview_checks(text, rows, texts, names).items() if not ok), None)
 
 
+# ---------- 투자+AI 갈래의 키워드 (2026-12-08) ----------
+
+_KW = re.compile(r"^[가-힣A-Za-z0-9][가-힣A-Za-z0-9 .&+/-]*$")      # 키워드 글자 — 한글 · 영문 · 숫자와 공백 · . & + / -
+KW_SIZE = ("fact_min_chars", "kw_summary_chars", None, "kw_sentences")     # 키워드 요약의 꼴 — kw_summary_chars자 한 문장(TH)
+
+
+def kw_form(kw, names=()):
+    """키워드 글자의 꼴 — 1~kw_chars자 · 정해 둔 글자 · 주소 · 전화 · 채널 이름 · 라벨 아님 · 금지 낱말 없음(원문 없이 돈다)."""
+    if not (isinstance(kw, str) and 1 <= len(kw) <= TI["kw_chars"] and _KW.fullmatch(kw) and kw == kw.strip() and "  " not in kw):
+        return False
+    low = kw.casefold()
+    return not (_LINKISH.search(kw) or _PHONE.search(kw) or any(n in low for n in names)) and ok_banned(kw)
+
+
+def kw_in(kw, texts):
+    """키워드 글자가 근거 글 본문에 실제로 나오는가 — 대소문자 · 공백 · 문장부호를 가리지 않고 견준다(NFKC)."""
+    k = _flat(kw)
+    return bool(k) and any(k in _flat(t) for t in texts)
+
+
+def kw_code(entry, posts, names=()):
+    """모델이 낸 키워드 하나 → (버릴 사유 | None, 실을 키워드 | None). posts = 물음에 실은 글 [(채널, 글 번호, 모델에게 건넨 글)] —
+    번호는 1부터. 사유: link(근거 번호가 물음에 없거나 겹치거나 비었거나 많음) · kw(키워드 꼴이 아니거나 근거 글에 없음) ·
+    요약 문장의 여섯 검사(digest_picks.fact_code — 꼴은 kw_summary_chars자 한 문장으로 더 좁힌다)."""
+    if type(entry) is not dict or set(entry) - {"kw", "posts", "summary"}:
+        return "shape", None
+    nums = entry.get("posts")
+    if type(nums) is not list or not 1 <= len(nums) <= TI["kw_src_max"] or len(set(map(repr, nums))) != len(nums) \
+            or any(type(n) is not int or not 1 <= n <= len(posts) for n in nums):
+        return "link", None
+    used = [posts[n - 1] for n in nums]
+    texts = [t for _, _, t in used]
+    kw = entry.get("kw")
+    if not kw_form(kw, names) or not kw_in(kw, texts):
+        return "kw", None
+    summary = entry.get("summary")
+    item = {"terms": [], "words": [], "src": [(ch, n) for ch, n, _ in used]}
+    code = "none" if summary is None else fact_code(summary, item, texts, names)
+    if code is None and not ok_shape(summary, names, KW_SIZE):
+        code = "shape"
+    if code is not None:
+        return code, None
+    return None, {"kw": kw, "summary": summary, "src": [[ch, n] for ch, n, _ in used], "n_ch": len({ch for ch, _, _ in used})}
+
+
+def invest_board(digest):
+    """규칙판의 투자+AI 칸 지문(sha256 앞 16자리) — 판 날짜 · 창 · 그 갈래의 글 수 · 묶음 수. 같으면 키워드를 다시 묻지 않는다.
+    칸이 없거나 내린 판이면 None(키워드를 묻지 않는다)."""
+    inv = digest.get("invest_ai")
+    if inv is None or digest.get("status") == "withdrawn":
+        return None
+    raw = [digest["date"], digest["window"]["from"], digest["window"]["to"], inv["posts"], inv["clusters"]]
+    return hashlib.sha256(json.dumps(raw, ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()[:16]
+
+
+def invest_doc(board, model, code, keywords=(), dropped=None):
+    """picks의 invest_ai 칸."""
+    return {"board": board, "model": model, "code": code, "keywords": list(keywords),
+            "dropped": {c: int((dropped or {}).get(c, 0)) for c in KW_CODES}}
+
+
+def _invest(v, chans, names, plain):
+    _keys(v, "picks.invest_ai", INVEST_KEYS)
+    S._re(S.SHA_RE, "지문 꼴이 아님")(v["board"], "picks.invest_ai.board")
+    S._null(S._re(MODEL_RE, "모델 이름 꼴이 아님"))(v["model"], "picks.invest_ai.model")
+    if v["code"] not in KW_STATES:
+        S._fail("picks.invest_ai.code", "정해 둔 코드가 아님")
+    rows = v["keywords"]
+    if type(rows) is not list or len(rows) > TI["kw_max"] or (rows and v["code"] != "ok"):
+        S._fail("picks.invest_ai.keywords", "목록이 아니거나 너무 많거나 코드와 맞지 않음")
+    for i, x in enumerate(rows):
+        path = f"picks.invest_ai.keywords[{i}]"
+        _keys(x, path, ("kw", "summary", "src", "n_ch"))
+        if not kw_form(x["kw"], names if plain else ()):
+            S._fail(f"{path}.kw", "키워드 꼴이 아님")
+        if fact_plain(x["summary"], names, KW_SIZE) if plain else not ok_form(x["summary"], KW_SIZE):
+            S._fail(f"{path}.summary", "요약이 꼴이나 금지 낱말 검사에 걸림")
+        src = x["src"]
+        if type(src) is not list or not 1 <= len(src) <= TI["kw_src_max"]:
+            S._fail(f"{path}.src", "근거 글이 없거나 너무 많음")
+        for j, s in enumerate(src):
+            if type(s) is not list or len(s) != 2:
+                S._fail(f"{path}.src[{j}]", "[채널, 글 번호] 꼴이 아님")
+            S._re(S.HANDLE_RE, "채널 이름 꼴이 아님")(s[0], f"{path}.src[{j}]")
+            S._int(1, S.MAX_POST)(s[1], f"{path}.src[{j}]")
+            c = None if chans is None else chans.get(s[0])
+            if chans is not None and (c is None or c["role"] == "off" or R.track_of(c) != "invest_ai"):
+                S._fail(f"{path}.src[{j}]", "투자+AI 갈래 채널의 글이 아님")
+        S._unique([tuple(s) for s in src], f"{path}.src", "근거 글")
+        if x["n_ch"] != len({s[0] for s in src}):
+            S._fail(f"{path}.n_ch", "근거 글의 채널 수와 다름")
+    S._unique([x["kw"].casefold() for x in rows], "picks.invest_ai.keywords", "키워드")
+    _keys(v["dropped"], "picks.invest_ai.dropped", KW_CODES)
+    for c in KW_CODES:
+        S._int(0, 99)(v["dropped"][c], f"picks.invest_ai.dropped.{c}")
+
+
 # ---------- 파일의 형태 ----------
 
 def basis(date, asked):
@@ -408,13 +513,15 @@ def basis(date, asked):
     return hashlib.sha256(json.dumps([date, rows], ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()[:16]
 
 
-def picks_doc(date, at, model, asked, facts, dropped=None, overview=None):
+def picks_doc(date, at, model, asked, facts, dropped=None, overview=None, invest=None):
     """물은 항목(asked: [{key, id, src}])과 검사를 통과한 문장({key: fact}) → 파일의 자료. 통과하지 못한 항목은 사유별 개수만 남는다.
-    overview = 검사를 통과한 오늘 판 한 단락(없으면 null — 버린 단락은 사유도 파일에 남기지 않고 로그에 코드만)."""
+    overview = 검사를 통과한 오늘 판 한 단락(없으면 null — 버린 단락은 사유도 파일에 남기지 않고 로그에 코드만).
+    invest = 투자+AI 갈래의 키워드 칸(invest_doc — 없으면 칸째 없다)."""
     items = [{"key": a["key"], "id": a["id"], "src": [[ch, n] for ch, n in a["src"]], "fact": facts[a["key"]]}
              for a in asked if a["key"] in facts]
     return {"schema": S.SCHEMA, "date": date, "made_at": at, "mode": MODE, "model": model, "basis": basis(date, asked),
-            "items": items, "dropped": {c: int((dropped or {}).get(c, 0)) for c in CODES}, "overview": overview}
+            "items": items, "dropped": {c: int((dropped or {}).get(c, 0)) for c in CODES}, "overview": overview,
+            **({"invest_ai": invest} if invest is not None else {})}
 
 
 def blank_picks(date, at):
@@ -454,7 +561,7 @@ def validate_picks(d, sources=None, plain=True):
     """data/digest_picks.json의 자료. sources(sources.json)를 주면 읽힌 글이 채권 · 애널 원천 채널의 것인지, 문장에 채널 이름 · 라벨이
     없는지도 본다. plain=False면 문장은 형식(문자열 · 길이 · 글자)만 본다 — 올라간 뒤에 문장 규칙이 조여져도 읽을 수 있게(CI의 올라간
     파일 테스트가 쓴다 — 요약 층이 규칙판의 문이 되지 않게). 틀리면 ValueError — 어느 칸이 왜만(값은 싣지 않는다)."""
-    _keys(d, "picks", PICKS_KEYS + (("overview",) if type(d) is dict and "overview" in d else ()))   # overview 없는 파일(11-28 앞)도 읽는다
+    _keys(d, "picks", PICKS_KEYS + tuple(k for k in ("overview", "invest_ai") if type(d) is dict and k in d))   # 없는 옛 파일도 읽는다
     S._is(S.SCHEMA)(d["schema"], "picks.schema")
     S._is(MODE)(d["mode"], "picks.mode")
     S._date(d["date"], "picks.date")
@@ -479,6 +586,8 @@ def validate_picks(d, sources=None, plain=True):
             S._fail("picks.overview", "실린 항목 문장이 모자란데 한 단락이 있음")
         if fact_plain(text, names, OVERVIEW) if plain else not ok_form(text, OVERVIEW):
             S._fail("picks.overview", "한 단락이 꼴이나 금지 낱말 검사에 걸림")
+    if "invest_ai" in d:
+        _invest(d["invest_ai"], None if sources is None else {c["handle"]: c for c in sources["channels"]}, names, plain)
     if len(S.dump(d).encode("utf-8")) > TH["picks_bytes_max"]:
         S._fail("picks", "크기 상한을 넘음")
     return d

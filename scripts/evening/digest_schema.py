@@ -74,6 +74,9 @@ CLI 계약 — 모두 scripts/evening/ 아래, 표준 라이브러리만, 저장
     scored.json          {…, stats, head, tomorrow[], clusters[cluster + {coverage{bond,analyst,personal,wire}, score{total,C,X,K,
                           E,M,Y,P,L}, gate{pass, fails[sources·grade·score·group]}, why[고정 문구], pick(must·rest·none), rank}]}
                          P는 감점의 크기(0 이상)이고 total = C+X+K+E+M+Y−P(+L). 1단계에서 Y = 0, L = null
+    갈래(2026-12-08)     clusters.json · scored.json의 본문은 채권 갈래(R.track_of == bond)의 글만이다. invest?{stats, clusters}는 투자+AI
+                         갈래의 글만 같은 규칙으로 묶은 것(점수는 digest_score.score_invest — pick rest·none, must 없음). 한 글은 한 갈래에만.
+                         invest가 없는 옛 자료도 그대로 읽는다. 채널의 갈래 = sources · collect_status 줄의 track?(bond·invest_ai), 없으면 track_of
   공개 (data/ 아래)
     digest.json · digest/<날짜>.json — validate_digest(판, sources)
       {schema, date, mode "rules", status(ok·short·withdrawn), window, collected_at, funnel{posts,clusters,candidates,must,truncated},
@@ -83,6 +86,8 @@ CLI 계약 — 모두 scripts/evening/ 아래, 표준 라이브러리만, 저장
       rest 항목   {id, key, cell, terms[≤3], nums[≤1], s(총점), coverage, links[1~2]} — 모두 합쳐 30줄까지
       wire · solo {channels[{ch, read, joined, hit}], rows[{ch, term, result|null, v|null, at, url}]} — 줄은 채널당 5개까지
       tomorrow    [{date, time|null, term, detail[만기 낱말·숫자], tier(A·B), src(korea·calendar)}]
+      invest_ai?  {posts, clusters, truncated, bundles[{id, key, terms[≤3], coverage, s, links[≤4], span{from,to,posts}, prev?|new?}]}
+                  (2026-12-08) 투자+AI 갈래의 링크 묶음 — 점수순 12개까지, 링크는 그 갈래의 원천 채널 글만. 칸이 없는 옛 판도 맞다
       id = item_id(판 날짜, 씨앗 글) — 순위가 아니라 seed_of(가장 이른 원천 글). 링크는 pick_links가 고른다
       칸의 뜻     status   short = 수집 부족(must를 비운다) · withdrawn = 내림(모든 절이 빈다, blank_digest)
                   funnel   posts 창 안에서 읽은 글(숨긴 채널의 글은 빼고) · clusters 원천 글이 든 묶음 ·
@@ -100,12 +105,13 @@ CLI 계약 — 모두 scripts/evening/ 아래, 표준 라이브러리만, 저장
                            읽지 않고, 점수의 Y는 0이면 감춘다)
     digest_index.json   {schema, updated_at, latest, editions[{date,status,must,rest,posts,channels_ok,channels_total,collected_at}]} 최신순
     digest_state.json   {schema, edition, base} — 판 기록 {date, window, collected_at, empty_streak, must[{id,keys[],c}],
-                         channels{<handle>: {last_post,last_at,fail_streak}}, read_to?} (숫자·해시·시각만)
+                         channels{<handle>: {last_post,last_at,fail_streak}}, read_to?, inv_topics?, inv_seen?} (숫자·해시·시각만)
+                         inv_* = 투자+AI 묶음의 topics · seen(2026-12-08 — 없는 옛 상태도 읽는다)
     digest_status.json  {schema, checked_at, ok, reason, edition, published, last_success{date,at}, empty_streak, counts{…},
                          channels[{ch,ok,code,posts,with_text,in_window,fail_streak}], expect{run_kst,late_kst}}
       화면이 읽지 않는 칸 — digest_status의 last_success, digest_index의 latest와 줄마다의 rest · posts · channels_ok ·
                          channels_total은 운영자가 보는 진단용이고 공개 원자료로 남겨 둔다(화면은 목차에서 date · status · must만 읽는다)
-    sources.json        {schema, updated, groups[{id,label}], roles[{id,label}], channels[{handle,label,group,role,title_sha}], youtube[]}
+    sources.json        {schema, updated, groups[{id,label}], roles[{id,label}], channels[{handle,label,group,role,title_sha,track?}], youtube[]}
     calendar.json       {schema, updated, events[{date, term(사전 낱말), tier(A·B), time?(HH:MM KST), detail?[]}]}
     digest_overrides.json {schema, withdraw, hide_ids[], hide_channels[]} — 화면(site/evening.js)도 읽는다: 든 것을 감추고,
                          withdraw면 판 전체를 감춘다(조립은 다음 실행부터 빼고 만든다 — 숨긴 자리를 다른 묶음으로 채우지 않는다).
@@ -244,6 +250,7 @@ _hhmm = _re(HHMM_RE, "시각 꼴(HH:MM)이 아님")
 _term, _result = _enum(*R.TERMS), _enum(*R.RESULT_WORDS)
 _numv = _re(R.NUM_OUT_RE, "숫자+단위 꼴이 아님")
 _group, _role, _tier = _enum(*R.GROUPS), _enum(*R.ROLES), _enum("A", "B")
+_track = _enum(*R.TRACKS)
 _count = _int(0, 1_000_000)
 _streak = _int(0, 9_999)
 _window = _obj({"from": _iso, "to": _iso})
@@ -259,7 +266,7 @@ _chan = {"ch": _handle, "ok": _bool, "code": _enum(*CH_CODES), "posts": _count, 
 _collect = _obj({**_DOC, "window_kind": _enum("first", "next", "rerun"), "capped": _bool, "replay": _bool,
                  "requests": _int(0, 1_000), "elapsed_s": _num(0, 100_000), "verdict": _enum(*VERDICTS),
                  "channels": _arr(_obj({**_chan, "group": _group, "role": _role, "pages": _int(0, 9), "last_post": _null(_postid),
-                                        "last_at": _null(_iso), "title_sha": _null(_sha)}), 100, 1)})
+                                        "last_at": _null(_iso), "title_sha": _null(_sha)}, {"track": _track}), 100, 1)})
 _manifest = _obj({"schema": _one, "now": _iso, "pages": _arr(_obj({
     "ch": _handle, "n": _int(1, 9), "kind": _enum("page", "search", "more"), "file": _re(PAGE_FILE_RE, "쪽 파일 이름 꼴이 아님"),
     "ok": _bool, "code": _enum(*CH_CODES)}), 300)})
@@ -278,7 +285,9 @@ _CLUSTER = {"seed": _obj({"ch": _handle, "id": _postid}), "key": _key, "keys": _
             "nums": _arr(_numrow, TH["nums_max"]), "members": _arr(_mention, TH["cluster_max_posts"], 1)}
 _cluster = _obj(_CLUSTER)
 _stats = _obj({"posts": _count, "kept": _count, "dropped": _obj({c: _count for c in R.DROP_CODES})})
-_clusters_doc = _obj({**_DOC, "stats": _stats, "clusters": _arr(_cluster, 5_000)})
+# 투자+AI 갈래(2026-12-08) — 같은 꼴의 묶음을 따로 든다. 없으면 갈래를 나누기 전의 문서다(그대로 읽는다)
+_clusters_doc = _obj({**_DOC, "stats": _stats, "clusters": _arr(_cluster, 5_000)},
+                     {"invest": _obj({"stats": _stats, "clusters": _arr(_cluster, 5_000)})})
 
 _score = _obj({"total": _num(-10, TH["s_max"]), "C": _num(0, TH["c_cap"]), "X": _num(0, TH["x_cap"]), "K": _num(0, TH["k_cap"]),
                "E": _num(0, TH["e_cap"]), "M": _num(0, TH["m_cap"]), "Y": _num(0, TH["y_cap"]), "P": _num(0, TH["p_cap"]),
@@ -294,7 +303,8 @@ _tomorrow = _arr(_obj({**_event, "time": _null(_hhmm), "detail": _arr(_detail, 3
 _scored = _obj({**_CLUSTER, "coverage": _coverage, "score": _score, "why": _arr(_phrase, TH["why_max"]), "pick": _enum(*PICKS),
                 "gate": _obj({"pass": _bool, "fails": _arr(_enum(*GATE_CODES), len(GATE_CODES))}),
                 "rank": _null(_int(1, TH["must_max"]))})
-_scored_doc = _obj({**_DOC, "stats": _stats, "head": _head, "tomorrow": _tomorrow, "clusters": _arr(_scored, 5_000)})
+_scored_doc = _obj({**_DOC, "stats": _stats, "head": _head, "tomorrow": _tomorrow, "clusters": _arr(_scored, 5_000)},
+                   {"invest": _obj({"stats": _stats, "clusters": _arr(_scored, 5_000)})})
 
 _LINK = {"ch": _handle, "url": _url, "at": _iso, "fwd": _bool}
 _ITEM = {"id": _itemid, "key": _key, "cell": _cell, "coverage": _coverage}
@@ -324,6 +334,14 @@ _must = _obj({**_ITEM, "terms": _arr(_term, TH["terms_max"], 1), "nums": _arr(_n
 _rest_item = _obj({**_ITEM, "terms": _arr(_term, TH["rest_terms_max"]), "nums": _arr(_numrow, TH["rest_nums_max"]),
                    "s": _num(-10, TH["s_max"]), "links": _arr(_obj(_LINK, _link_more(TH["rest_more_max"])), TH["rest_links_max"], 1)},
                   {**_item_more(TH["rest_words_max"]), **_item_near()})
+# 투자+AI 갈래의 묶음(2026-12-08) — 사전 낱말(없을 수 있다) · 센 채널 수 · 총점 · 링크(채널마다 하나, 원천 채널만) · 첫 글~마지막 글.
+# 키워드와 요약 문장은 여기 없다(PC의 AI 층 digest_picks.json의 invest_ai 칸)
+_bundle = _obj({"id": _itemid, "key": _key, "terms": _arr(_term, R.TH_INVEST["terms_max"]), "coverage": _coverage,
+                "s": _num(-10, TH["s_max"]),
+                "links": _arr(_obj(_LINK, {k: v for k, v in _link_more(0).items() if k != "more"}), R.TH_INVEST["links_max"], 1),
+                "span": _obj({"from": _iso, "to": _iso, "posts": _int(1, TH["cluster_max_posts"])})},
+               {"prev": _obj({"date": _date, **{g: _int(0, 99) for g in R.GROUPS}}), "new": _is(True)})
+_invest = _obj({"posts": _count, "clusters": _count, "truncated": _count, "bundles": _arr(_bundle, R.TH_INVEST["bundles_max"])})
 _side = _obj({"channels": _arr(_obj({"ch": _handle, "read": _count, "joined": _count, "hit": _count}), 50),
               "rows": _arr(_obj({"ch": _handle, "term": _term, "result": _null(_result), "v": _null(_numv), "at": _iso, "url": _url},
                                 _link_more(TH["row_more_max"])), 250)})
@@ -348,7 +366,7 @@ _digest = _obj({
     "head": _head, "notes": _arr(_phrase, 7), "must": _arr(_must, TH["must_max"]),
     "rest": _arr(_obj({"cell": _enum(*R.CELLS), "items": _arr(_rest_item, TH["rest_max"], 1)}), len(R.CELLS)),
     "wire": _side, "solo": _side, "context": _arr(_obj({"ch": _handle, "at": _iso, "url": _url}), TH["context_max"]),
-    "tomorrow": _tomorrow, "youtube": _obj({"enabled": _is(False), "rows": _arr(_bool, 0)})}, {"gloss": _gloss})
+    "tomorrow": _tomorrow, "youtube": _obj({"enabled": _is(False), "rows": _arr(_bool, 0)})}, {"gloss": _gloss, "invest_ai": _invest})
 
 _index = _obj({"schema": _one, "updated_at": _iso, "latest": _null(_date), "editions": _arr(_obj({
     "date": _date, "status": _enum(*STATUSES), "must": _int(0, KEPT_MUST), "rest": _int(0, KEPT_REST), "posts": _count,
@@ -357,7 +375,10 @@ _snap = _obj({"date": _date, "window": _window, "collected_at": _iso, "empty_str
               "must": _arr(_obj({"id": _itemid, "keys": _arr(_key, 60, 1), "c": _num(0, KEPT_C)}), KEPT_MUST),
               "channels": _map(_obj({"last_post": _null(_postid), "last_at": _null(_iso), "fail_streak": _streak}), 100)},
              {"read_to": _iso, "topics": _arr(_obj({"key": _key, **{g: _int(0, 99) for g in R.GROUPS}}), TH["topics_max"]),
-              "seen": _arr(_key, TH["seen_max"])})
+              "seen": _arr(_key, TH["seen_max"]),
+              # 투자+AI 갈래의 대표 낱말 기록(2026-12-08) — topics · seen과 같은 꼴. 없으면 갈래를 나누기 전의 기록이다(견주지 않는다)
+              "inv_topics": _arr(_obj({"key": _key, **{g: _int(0, 99) for g in R.GROUPS}}), TH["topics_max"]),
+              "inv_seen": _arr(_key, TH["seen_max"])})
 _state = _obj({"schema": _one, "edition": _null(_snap), "base": _null(_snap)})
 _status = _obj({"schema": _one, "checked_at": _iso, "ok": _bool, "reason": _enum(*REASONS), "edition": _null(_date), "published": _bool,
                 "last_success": _null(_obj({"date": _date, "at": _iso})), "empty_streak": _streak,
@@ -366,7 +387,7 @@ _status = _obj({"schema": _one, "checked_at": _iso, "ok": _bool, "reason": _enum
 _sources = _obj({"schema": _one, "updated": _date, "groups": _arr(_obj({"id": _group, "label": _label}), 3, 3),
                  "roles": _arr(_obj({"id": _role, "label": _label}), 5, 5), "youtube": _arr(_bool, 0),
                  "channels": _arr(_obj({"handle": _handle, "label": _label, "group": _group, "role": _role,
-                                        "title_sha": _null(_sha)}), 100, 1)})
+                                        "title_sha": _null(_sha)}, {"track": _track}), 100, 1)})
 _calendar = _obj({"schema": _one, "updated": _date,
                   "events": _arr(_obj(_event, {"time": _null(_hhmm), "detail": _arr(_detail, 3)}), 500)})
 _overrides = _obj({"schema": _one, "withdraw": _bool, "hide_ids": _arr(_itemid, 300), "hide_channels": _arr(_handle, 100)})
@@ -509,9 +530,20 @@ def _check_clusters(d, path, each):
         _fail(f"{path}.stats", "글 수(posts = kept + dropped, kept = 묶음에 든 글)가 맞지 않음")
 
 
+def _invest_part(d, path, each):
+    """투자+AI 갈래의 묶음(있으면) — 같은 창 · 같은 묶음 규칙. 한 글은 두 갈래 가운데 한 곳에만 든다."""
+    inv = d.get("invest")
+    if inv is None:
+        return
+    _check_clusters({**d, "stats": inv["stats"], "clusters": inv["clusters"]}, f"{path}.invest", each)
+    _unique([(m["ch"], m["id"]) for c in d["clusters"] + inv["clusters"] for m in c["members"]], f"{path}.invest",
+            "글(한 글은 한 갈래에만)")
+
+
 def validate_clusters_doc(d):
     _clusters_doc(d, "clusters")
     _check_clusters(d, "clusters", _check_cluster)
+    _invest_part(d, "clusters", _check_cluster)
     return d
 
 
@@ -540,6 +572,9 @@ def _check_scored(c, path, span):
 def validate_scored_doc(d):
     _scored_doc(d, "scored")
     _check_clusters(d, "scored", _check_scored)
+    _invest_part(d, "scored", _check_scored)
+    if any(c["pick"] == "must" for c in (d.get("invest") or {"clusters": []})["clusters"]):
+        _fail("scored.invest.clusters", "투자+AI 갈래에는 꼭 볼 것이 없음(묶음은 rest로만 고른다)")
     ranks = sorted(c["rank"] for c in d["clusters"] if c["rank"] is not None)
     if ranks != list(range(1, len(ranks) + 1)):
         _fail("scored.clusters", "꼭 볼 것의 순위가 1부터 차례로가 아님")
@@ -657,7 +692,8 @@ def _check_shape(d):
         _fail("digest.funnel.shadow", "그림자 기록의 개수가 서로 맞지 않음(묶음 수 이하, 후보 이하, 부분 ≤ 전체)")
     if d["sources"]["channels_ok"] > d["sources"]["channels_total"]:
         _fail("digest.sources", "읽은 채널이 전체보다 많음")
-    empty = not (items or d["wire"]["rows"] or d["solo"]["rows"] or d["context"] or d["tomorrow"])
+    empty = not (items or d["wire"]["rows"] or d["solo"]["rows"] or d["context"] or d["tomorrow"]
+                 or (d.get("invest_ai") or {"bundles": []})["bundles"])
     if (d["status"] != "ok" and d["must"]) or (d["status"] == "withdrawn" and not empty):
         _fail("digest.status", "수집 부족이면 꼭 볼 것이, 내린 판이면 모든 절이 비어 있어야 함")
     cells = [g["cell"] for g in d["rest"]]
@@ -686,6 +722,8 @@ def validate_digest(d, sources=None):
     for i, x in enumerate(d["context"]):
         if URL_RE.match(x["url"]).group("ch") != x["ch"] or (roles is not None and (roles.get(x["ch"]) or ("", ""))[1] != "context"):
             _fail(f"digest.context[{i}]", "주소의 채널이 ch와 다르거나 참고 채널이 아님")
+    if "invest_ai" in d:
+        _check_invest(d["invest_ai"], d["date"], span, None if sources is None else {c["handle"]: c for c in sources["channels"]})
     gloss = d.get("gloss", [])
     now = [{**x, "text": R.GLOSS[x["term"]][0]} if x["text"] == R.LEGACY_GLOSS.get(x["term"]) else x for x in gloss]    # 지난 판의 옛 풀이
     if now != R.glosses(x["term"] for x in gloss) or not {x["term"] for x in gloss} <= shown_terms(d):
@@ -693,6 +731,36 @@ def validate_digest(d, sources=None):
     if len(dump(d).encode("utf-8")) > TH["bytes_max"]:
         _fail("digest", "판이 크기 상한을 넘음")
     return d
+
+
+def _check_invest(inv, date, span, chans):
+    """투자+AI 갈래 칸 — 묶음 id가 판 날짜의 것이고 겹치지 않으며, 링크는 채널마다 하나 · 주소와 채널이 같고 창 안 · 첫 글~마지막 글이
+    링크를 품는다. chans(sources.json의 채널)를 주면 링크가 투자+AI 갈래의 원천 채널인지도 본다. 묶음은 점수순(같으면 그대로)."""
+    _unique([x["id"] for x in inv["bundles"]], "digest.invest_ai.bundles", "묶음 id")
+    if [x["s"] for x in inv["bundles"]] != sorted((x["s"] for x in inv["bundles"]), reverse=True) or len(inv["bundles"]) > inv["clusters"]:
+        _fail("digest.invest_ai.bundles", "묶음이 점수순이 아니거나 묶음 수보다 많음")
+    for i, x in enumerate(inv["bundles"]):
+        path = f"digest.invest_ai.bundles[{i}]"
+        if x["id"][:8] != date.replace("-", ""):
+            _fail(f"{path}.id", "id의 날짜가 판 날짜와 다름")
+        _unique(x["terms"], f"{path}.terms", "낱말")
+        _unique([ln["ch"] for ln in x["links"]], f"{path}.links", "채널(한 채널에 링크 하나)")
+        sp = x["span"]
+        _inside(sp["from"], span, f"{path}.span.from")
+        _inside(sp["to"], span, f"{path}.span.to")
+        if sp["from"] > sp["to"] or sp["posts"] < len(x["links"]) or sum(x["coverage"].values()) > sp["posts"]:
+            _fail(f"{path}.span", "첫 글·마지막 글이 뒤집혔거나 글 수가 링크 · 센 채널보다 적음")
+        for j, ln in enumerate(x["links"]):
+            if URL_RE.match(ln["url"]).group("ch") != ln["ch"] or not sp["from"] <= ln["at"] <= sp["to"]:
+                _fail(f"{path}.links[{j}]", "주소의 채널이 ch와 다르거나 첫 글~마지막 글 밖")
+            _inside(ln["at"], span, f"{path}.links[{j}].at")
+            c = None if chans is None else chans.get(ln["ch"])
+            if chans is not None and (c is None or c["role"] != "source" or R.track_of(c) != "invest_ai"):
+                _fail(f"{path}.links[{j}]", "투자+AI 갈래의 원천 채널이 아님")
+        if ("prev" in x or "new" in x) and not (x["terms"] and R.comparable(x["terms"][0])):
+            _fail(path, "직전 판 표시는 대표 낱말이 견줄 수 있는 것일 때만")
+        if "prev" in x and ("new" in x or x["prev"]["date"] >= date):
+            _fail(f"{path}.prev", "직전 판의 날짜가 이 판보다 앞이 아니거나 새로 나옴과 함께 옴")
 
 
 def validate_index(d):
@@ -717,6 +785,10 @@ def validate_state(d):
             _fail(f"state.{name}.topics", "대표 낱말 id가 겹치거나 글자순이 아님")
         if s and s.get("seen", []) != sorted(set(s.get("seen", []))):
             _fail(f"state.{name}.seen", "낱말 id가 겹치거나 글자순이 아님")
+        if s and [t["key"] for t in s.get("inv_topics", [])] != sorted({t["key"] for t in s.get("inv_topics", [])}):
+            _fail(f"state.{name}.inv_topics", "대표 낱말 id가 겹치거나 글자순이 아님")
+        if s and s.get("inv_seen", []) != sorted(set(s.get("inv_seen", []))):
+            _fail(f"state.{name}.inv_seen", "낱말 id가 겹치거나 글자순이 아님")
     return d
 
 

@@ -220,3 +220,5 @@
 @media print {
   .eve-editions { display: none; }
 }
+/* 투자+AI 갈래(2026-12-08) — 키워드 줄은 나머지 줄과 같은 꼴, 요약 글자만 한 단계 작게 */
+.eve-kw .eve-kw-text { font-size: 13px; line-height: 1.6; }
