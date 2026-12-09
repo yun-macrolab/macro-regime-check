@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-08T00:06:01+00:00",
+  "generated_at": "2026-12-09T05:16:38+00:00",
   "notice": "날짜별 공개 기록(data/history)끼리 견준 것이다. 예측이 아니고 투자 판단이나 권유가 아니다.",
-  "asof": "2026-12-08",
+  "asof": "2026-12-09",
   "headline": [
     "핵심 신호 2/11 · 1주 전 2/11",
     "1주 사이 바뀐 규칙 없음",
@@ -12,7 +12,7 @@
     {
       "key": "prev",
       "label": "직전 기록",
-      "from": "2026-12-04",
+      "from": "2026-12-08",
       "rules": [],
       "met": {
         "from": 2,
@@ -39,19 +39,19 @@
       "health": {
         "lost": [],
         "recovered": [],
-        "stale": [
+        "stale": [],
+        "fresh": [
           {
             "series": "DEXKOUS",
             "label": "원/달러"
           }
-        ],
-        "fresh": []
+        ]
       }
     },
     {
       "key": "w1",
       "label": "1주 전",
-      "from": "2026-12-01",
+      "from": "2026-12-02",
       "rules": [],
       "met": {
         "from": 2,
@@ -78,19 +78,14 @@
       "health": {
         "lost": [],
         "recovered": [],
-        "stale": [
-          {
-            "series": "DEXKOUS",
-            "label": "원/달러"
-          }
-        ],
+        "stale": [],
         "fresh": []
       }
     },
     {
       "key": "w4",
       "label": "4주 전",
-      "from": "2026-11-10",
+      "from": "2026-11-11",
       "rules": [],
       "met": {
         "from": 2,
@@ -117,17 +112,12 @@
       "health": {
         "lost": [],
         "recovered": [],
-        "stale": [
-          {
-            "series": "DEXKOUS",
-            "label": "원/달러"
-          }
-        ],
+        "stale": [],
         "fresh": []
       }
     }
   ],
-  "recent_from": "2026-11-09",
+  "recent_from": "2026-11-10",
   "recent": [
     {
       "date": "2026-11-28",
