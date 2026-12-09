@@ -374,8 +374,8 @@ class AttachTest(unittest.TestCase):
 class PublishedFileTest(unittest.TestCase):
     def test_the_file_in_data_is_a_valid_layer_when_present(self):
         """PC가 올린 data/digest_picks.json — CI에서는 형식 · 다시 쓴 바이트 · 심어 둔 글자만 본다. 문장의 꼴 · 금지 낱말 · 읽힌 글의 채널은
-        여기서 보지 않는다: 올라간 뒤에 채널을 끄거나 문장 규칙을 조이면 이 테스트가 떨어져 규칙판 수집까지 막았다(check 잡이 모든 잡의
-        문이다). 그런 문장은 화면이 다시 가리고(채널 역할 · 꼴), 다음 PC 실행이 물음이 달라진 것을 보고 다시 만든다."""
+        여기서 보지 않는다: 올라간 뒤에 채널을 끄거나 문장 규칙을 조이면 이 테스트가 떨어져 규칙판 수집까지 막았다(그때는 check 잡이 모든 잡의
+        문이었다 — 지금은 verify 잡이 공개하는 잡들의 문이다). 그런 문장은 화면이 다시 가리고(채널 역할 · 꼴), 다음 PC 실행이 물음이 달라진 것을 보고 다시 만든다."""
         path = os.path.join(REPO, "data", K.FILE)
         if not os.path.isfile(path):
             self.skipTest("아직 올린 것이 없다")

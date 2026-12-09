@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""push 전 관문 — 바꾼 곳의 CI 관문(daily.yml의 check·tests 잡, evening.yml의 check 잡)을 한 명령으로 이 PC에서 돌린다.
+"""push 전 관문 — 바꾼 곳의 CI 관문(daily.yml의 check·tests 잡, evening.yml의 verify 잡)을 한 명령으로 이 PC에서 돌린다.
 
 무엇을 (순서대로):
   1. 공개 전 검사(scripts/check_blind.py) — 늘 먼저. 통과하지 못하면 뒤 단계를 돌리지 않는다.

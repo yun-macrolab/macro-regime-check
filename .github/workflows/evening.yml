@@ -6,7 +6,10 @@
 # 그리고 이 저장소가 쓴 낱말 풀이 · 규칙에 적힌 공공 기관 주소 · 글 길이 구간 · 사전 낱말 수 · 그림·파일 표시뿐이다.
 #
 # 순서와 이유
-#   check     모든 실행에서 먼저. 공개 전 검사(check_blind)와 저녁 테스트가 통과해야 뒤로 간다. 저녁 테스트는 여기서만 돈다
+#   check     모든 실행에서 먼저(판정만 — 몇 초). 검사할 커밋을 기록하고, 17:41 예약 수집의 '오늘 판 중복(skip)'을 판정하고,
+#             다른 가지의 내리기를 막는다. collect·takedown·watch는 이 잡만 기다린다.
+#   verify    check 다음, collect와 나란히. 공개 전 검사(check_blind)와 저녁 테스트가 통과해야 공개되는 모든 잡(publish · takedown ·
+#             watch · pages_build · deploy)이 돈다(2026-12 — 전에는 check 안에서 collect 앞에 줄 섰다). 저녁 테스트는 여기서만 돈다
 #             (scripts/evening/에는 __init__.py가 없어 아침의 "discover -s scripts"가 줍지 않는다 — 저녁 코드가 아침 갱신을 막지 않게).
 #             예약·수동 실행은 가지의 '지금' 끝을 받아 그 커밋을 뒤 잡들에 넘긴다(같은 그룹의 앞 실행을 기다린 사이 main이 움직였을 수 있다).
 #             저장소의 data/를 읽는 실자료 테스트(test_digest_more.PublishedTest · test_digest_picks.PublishedFileTest ·
@@ -36,7 +39,7 @@
 #             10분 이하다(daily.yml의 update와 같은 규칙 — scripts/evening/test_evening_workflow.py가 본다, 2026-11-29). 봇 커밋의 git 전송은
 #             30초 동안 초당 1000바이트를 밑돌면 끊는다(GIT_HTTP_LOW_SPEED_LIMIT·TIME).
 #   takedown  수동 실행에서 takedown을 켰을 때만. 수집하지 않고 저녁 자료를 빈 판으로 바꿔 커밋한다(지난 판 파일·목차도 지운다).
-#             저녁 테스트에 기대지 않는다(check가 그 단계를 건너뛴다) — 테스트가 깨진 날에도 내릴 수 있게. 공개 전 검사는 거친다.
+#             저녁 테스트에 기대지 않는다(verify가 그 단계를 건너뛴다) — 테스트가 깨진 날에도 내릴 수 있게. 공개 전 검사는 거친다.
 #             빈 판조차 못 만드는 날(저녁 코드가 깨진 날)에는 저녁판 파일을 지운다 — 화면은 '판 없음'을 보여 준다.
 #             내리기는 지금 올라가 있는 것을 내릴 뿐이다. 다음 예약 실행이 다시 올리지 않게 하려면 EVENING_ENABLED를 true가 아닌 값으로
 #             바꾼다(또는 지운다). main이 아닌 가지에서 누르면 아무것도 내리지 못하므로 실행을 실패로 끝낸다.
@@ -105,14 +108,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 판정만 — 검사할 커밋 기록 · 오늘 판 중복 판정 · 다른 가지의 내리기 막기. collect·takedown·watch는 이 잡만 기다리고,
+  # 공개 전 검사와 저녁 테스트(verify)는 collect와 나란히 돈다(publish 이후 공개되는 모든 잡은 verify도 기다린다)
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
       skip: ${{ steps.dup.outputs.skip }}
-    env:
-      MRC_SKIP_REAL_DATA: "1"   # 실자료 테스트는 문에서 뺀다(머리말 check) — publish의 봇 커밋 뒤에 돈다(공개를 막지 않고, 실패하면 메일)
     steps:
       # 다른 가지에서 내리기를 누르면 내리기 잡이 건너뛰어져 '성공'으로 보인다 — 아무것도 안 내린 채 조용히 끝나지 않게 여기서 멈춘다
       - name: 내리기는 main에서만
@@ -122,15 +125,11 @@ jobs:
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0   # 공개 전 검사는 과거 커밋 전체를 본다(얕은 클론이면 검사 불가로 멈춘다)
           # push는 그 커밋, 예약·수동 실행은 가지의 지금 끝
           ref: ${{ github.event_name == 'push' && github.sha || github.ref }}
       - name: 검사한 커밋 기록
         id: sha
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      # 브랜치·태그는 위 checkout이 받는다. notes만 더 받는다(PR 참조는 받지 않는다 — daily.yml과 같은 이유)
-      - name: notes 받기
-        run: git fetch --quiet origin '+refs/notes/*:refs/notes/*'
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.13"
@@ -158,6 +157,26 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
               f.write(f"skip={'true' if skip else 'false'}\n")
           PY
+
+  # 공개 전 검사 + 저녁 테스트 — check가 기록한 그 커밋에서 collect와 나란히 돈다. 실패하면 publish·takedown·watch·pages_build·deploy가
+  # 모두 건너뛰어진다(아무것도 공개되지 않는다). 수집(collect)은 이미 돌고 있을 수 있다 — 읽기 권한뿐이라 저장소에 쓰지 못한다
+  verify:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      MRC_SKIP_REAL_DATA: "1"   # 실자료 테스트는 문에서 뺀다(머리말 check) — publish의 봇 커밋 뒤에 돈다(공개를 막지 않고, 실패하면 메일)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # 공개 전 검사는 과거 커밋 전체를 본다(얕은 클론이면 검사 불가로 멈춘다)
+          ref: ${{ needs.check.outputs.sha }}
+      # 브랜치·태그는 위 checkout이 받는다. notes만 더 받는다(PR 참조는 받지 않는다 — daily.yml과 같은 이유)
+      - name: notes 받기
+        run: git fetch --quiet origin '+refs/notes/*:refs/notes/*'
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.13"
       - name: 공개 전 검사
         env:
           BLIND_PATTERNS: ${{ secrets.BLIND_PATTERNS }}
@@ -233,7 +252,7 @@ jobs:
           retention-days: 1
 
   publish:
-    needs: [check, collect]
+    needs: [check, verify, collect]
     # main에서만 — 다른 브랜치에서 수동 실행하면 그 브랜치 커밋이 main으로 밀려 올라간다
     if: >-
       needs.collect.outputs.publish == 'true' && github.ref == 'refs/heads/main' &&
@@ -315,7 +334,7 @@ jobs:
           fi
           echo "publish=true" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"   # deploy가 배포할 커밋 — 위에서 검사한 봇 커밋(rebase로 딸려 온 커밋은 위 주석)
-      # check에서 뺀 실자료 테스트(저장소의 data/를 읽는 것) — 방금 올린 판까지 든 data/로 돈다. 실패해도 커밋·배포는 그대로이고
+      # verify에서 뺀 실자료 테스트(저장소의 data/를 읽는 것) — 방금 올린 판까지 든 data/로 돈다. 실패해도 커밋·배포는 그대로이고
       # (continue-on-error — 공개를 막지 않는다), 결과(realdata)를 alert가 받아 실행을 실패로 끝낸다(메일)
       - name: 실자료 테스트(커밋 뒤 — 실패하면 메일)
         id: realdata
@@ -330,7 +349,7 @@ jobs:
           fi
 
   takedown:
-    needs: check
+    needs: [check, verify]
     if: github.event_name == 'workflow_dispatch' && inputs.takedown == true && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 14        # 모든 단계 제한의 합 + 여유 3분 이상 10분 이하(머리말 publish)
@@ -408,7 +427,7 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   watch:
-    needs: check
+    needs: [check, verify]
     if: >-
       github.event_name == 'schedule' && github.event.schedule == '41 13 * * 1-5' &&
       vars.EVENING_ENABLED == 'true'
@@ -436,9 +455,9 @@ jobs:
           --github-output "$GITHUB_OUTPUT" --step-summary "$GITHUB_STEP_SUMMARY"
 
   pages_build:
-    needs: [check, publish, takedown, watch]
+    needs: [check, verify, publish, takedown, watch]
     if: >-
-      always() && needs.check.result == 'success' &&
+      always() && needs.check.result == 'success' && needs.verify.result == 'success' &&
       (needs.publish.outputs.publish == 'true' || needs.takedown.outputs.publish == 'true' ||
        needs.watch.outputs.redeploy == 'true')
     runs-on: ubuntu-24.04

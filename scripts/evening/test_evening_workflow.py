@@ -94,7 +94,7 @@ class WorkflowCase(unittest.TestCase):
 
 class TriggerTest(WorkflowCase):
     def test_jobs(self):
-        self.assertEqual(list(self.jobs), ["check", "collect", "publish", "takedown", "watch", "pages_build", "deploy", "alert"])
+        self.assertEqual(list(self.jobs), ["check", "verify", "collect", "publish", "takedown", "watch", "pages_build", "deploy", "alert"])
         self.assertIn("\nname: evening\n", self.text)
 
     def test_two_schedules_on_weekdays(self):
@@ -147,10 +147,15 @@ class TriggerTest(WorkflowCase):
             self.assertIn(ref, check, name)
             self.assertIn(record, check, name)
             self.assertLess(check.index(ref), check.index("id: sha"), name)
-            self.assertLess(check.index("id: sha"), check.index("scripts/check_blind.py"), name)   # 기록한 커밋 = 검사한 커밋
+            if name == "daily":
+                self.assertLess(check.index("id: sha"), check.index("scripts/check_blind.py"), name)   # 기록한 커밋 = 검사한 커밋
+        # 저녁은 판정(check)과 검사(verify)가 갈라섰다 — 검사 잡은 판정 잡이 기록한 그 커밋을 받는다(기록한 커밋 = 검사한 커밋)
+        self.assertNotIn("scripts/check_blind.py", self.jobs["check"])
+        self.assertIn("ref: ${{ needs.check.outputs.sha }}", self.jobs["verify"])
+        self.assertLess(self.jobs["verify"].index("ref: ${{ needs.check.outputs.sha }}"), self.jobs["verify"].index("scripts/check_blind.py"))
         update = morning["update"]
         self.assertIn("ref: ${{ needs.check.outputs.sha }}", update[update.index("actions/checkout@"):update.index("actions/setup-python@")])
-        for name in ("collect", "publish", "takedown", "watch"):
+        for name in ("verify", "collect", "publish", "takedown", "watch"):
             self.assertIn("ref: ${{ needs.check.outputs.sha }}", self.jobs[name], name)
         # 봇 커밋 단계의 옛 주석 — rebase로 딸려 온 커밋은 그 실행의 공개 전 검사를 거치지 않는다(올린 쪽의 검사와 제 실행의 check를 거친다)
         for text in (self.text, self.daily):
@@ -164,7 +169,7 @@ class PermissionTest(WorkflowCase):
 
     def test_only_the_two_commit_jobs_can_write_the_repository(self):
         got = {name: permissions(job) for name, job in self.jobs.items()}
-        self.assertEqual(got, {"check": None, "collect": {"contents": "read"}, "publish": {"contents": "write"},
+        self.assertEqual(got, {"check": None, "verify": None, "collect": {"contents": "read"}, "publish": {"contents": "write"},
                                "takedown": {"contents": "write"}, "watch": {"contents": "read"},
                                "pages_build": {"contents": "read"},                          # 올리기는 읽기뿐 — Pages·OIDC는 배포 잡에만
                                "deploy": {"pages": "write", "id-token": "write"}, "alert": None})
@@ -267,10 +272,10 @@ class BoundaryTest(WorkflowCase):
                  "python scripts/check_blind.py", "git add data", "git commit", "git push"]
         at = [job.index(x) for x in order]
         self.assertEqual(at, sorted(at))
-        self.assertNotIn(".work", "".join(self.jobs[n] for n in ("takedown", "watch", "pages_build", "deploy", "alert", "check")))
+        self.assertNotIn(".work", "".join(self.jobs[n] for n in ("takedown", "watch", "pages_build", "deploy", "alert", "check", "verify")))
 
     def test_takedown_does_not_lean_on_the_evening_tests(self):
-        job, check = self.jobs["takedown"], self.jobs["check"]
+        job, check = self.jobs["takedown"], self.jobs["verify"]
         self.assertEqual(condition(job), "github.event_name == 'workflow_dispatch' && inputs.takedown == true && "
                                          "github.ref == 'refs/heads/main'")
         self.assertIn("python scripts/evening/digest_build.py --blank --out data --data data", job)
@@ -303,9 +308,9 @@ class BoundaryTest(WorkflowCase):
         # 올리기(pages_build)와 배포(deploy)는 다른 잡이다 — 같은 잡에서 올린 직후의 배포가 아티팩트를 못 찾았다(actions/deploy-pages#451)
         build, morning_build = self.jobs["pages_build"], code(jobs(self.daily)["pages_build"])
         job, morning = self.jobs["deploy"], code(jobs(self.daily)["deploy"])
-        self.assertIn("needs: [check, publish, takedown, watch]", build)
+        self.assertIn("needs: [check, verify, publish, takedown, watch]", build)
         for out in ("needs.publish.outputs.publish == 'true'", "needs.takedown.outputs.publish == 'true'",
-                    "needs.watch.outputs.redeploy == 'true'", "always()", "needs.check.result == 'success'"):
+                    "needs.watch.outputs.redeploy == 'true'", "always()", "needs.check.result == 'success'", "needs.verify.result == 'success'"):
             self.assertIn(out, condition(build))
         gate = [b for b in run_blocks(morning_build) if "FETCH_HEAD" in b]      # 아침 push 실행만 보는 'main이 앞서 나갔는지' 단계
         self.assertEqual(len(gate), 1)                                          # (저녁에는 push로 배포하는 길이 없다 — 2026-11-04 push-4)

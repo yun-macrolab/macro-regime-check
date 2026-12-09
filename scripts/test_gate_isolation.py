@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""관문 격리 — 봇·게시기가 다시 쓰는 data/ 파일을 읽는 테스트가 CI 관문(아침 check · tests 잡, 저녁 check 잡)에 남지 않았는지 본다.
+"""관문 격리 — 봇·게시기가 다시 쓰는 data/ 파일을 읽는 테스트가 CI 관문(아침 check · tests 잡, 저녁 verify 잡)에 남지 않았는지 본다.
 
 무엇을:
   1. scripts/test_*.py · scripts/evening/test_*.py를 구문 트리(ast)로 읽어, 저장소의 data/ 아래 '생성' 파일
