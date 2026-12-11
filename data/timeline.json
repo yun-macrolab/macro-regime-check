@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-11T11:47:11+00:00",
+  "generated_at": "2026-12-11T22:36:26+00:00",
   "notice": "운영자가 공개 기록(macro-notes-automation 저장소의 records/)에 올린 주간 판정을 옮겨, 정해 둔 방법(판단 연표 약속)으로 그 뒤의 미 금리 변화와 나란히 적은 측정 기록이다. 예측이 아니고 투자 판단이나 권유가 아니다.",
   "label": "운영자 주간 판정(공개 기록에서 옮김) — 투자 판단·권유 아님 · 측정 기록",
   "lp_label": "운영자 판단 격자의 칸 이름(운영자 메모) — 예측 아님 · 예측력 검증 안 됨",
@@ -9,7 +9,7 @@
     "path": "records/",
     "site": "https://yun-macrolab.github.io/macro-notes-automation/",
     "newest_commit": "1520cf637c8b8bd7d6100cd0be2cf887f4754a30",
-    "checked_at": "2026-12-11T11:47:11+00:00",
+    "checked_at": "2026-12-11T22:36:26+00:00",
     "via": "api",
     "skipped_versions": 0,
     "rewritten_at": null
