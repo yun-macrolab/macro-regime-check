@@ -1,6 +1,6 @@
 {
  "schema": "maintenance/1",
- "updated": "2026-11-29",
+ "updated": "2026-12-14",
  "tasks": [
   {
    "id": "fomc-people-data",
@@ -24,10 +24,10 @@
   },
   {
    "id": "calendar-kr-gdp",
-   "name": "한국 GDP 2027 공표 일정을 일정표에",
+   "name": "한국 GDP 2028 공표 일정을 일정표에",
    "files": ["data/calendar.json", "scripts/evening/test_calendar.py"],
    "every": "yearly",
-   "due": "2026-12-09",
+   "due": "2027-12-08",
    "detector": "calendar:한국 GDP",
    "if_missed": "그 뒤 저녁판의 '발표일 일치'와 '다가오는 일정'에서 한국 GDP 줄이 비고 A급 낱말이 B급으로 센다(저녁 실행의 경고 한 줄만 — 메일 없음)",
    "how": "한국은행 공식 공표 일정에서 직접 읽은 날짜만 data/calendar.json에 더하고, 같은 커밋에서 scripts/evening/test_calendar.py의 LEDGER · CHECKED를 고친다(운영자 손 관리 파일). python -X utf8 -m unittest discover -s scripts/evening"

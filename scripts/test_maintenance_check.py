@@ -288,7 +288,7 @@ class RepoFileTest(unittest.TestCase):
 
     def test_first_tasks_and_detectors(self):
         want = {"fomc-people-data": ("2026-12-16", "people_meetings"), "claude-login-end": ("2026-12-23", None),
-                "calendar-kr-cpi": ("2026-12-31", "calendar:한국 CPI"), "calendar-kr-gdp": ("2026-12-09", "calendar:한국 GDP"),
+                "calendar-kr-cpi": ("2026-12-31", "calendar:한국 CPI"), "calendar-kr-gdp": ("2027-12-08", "calendar:한국 GDP"),
                 "calendar-ust-refunding": ("2027-02-03", "calendar:미 국채 발행계획"),
                 "voters-2027-baseline": ("2027-01-15", "people_voters"), "ktb-annual-limit": ("2027-01-15", "annual_limits")}
         for tid, (due, det) in want.items():
