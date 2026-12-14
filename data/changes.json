@@ -1,28 +1,35 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-09T05:16:38+00:00",
+  "generated_at": "2026-12-14T22:28:01+00:00",
   "notice": "날짜별 공개 기록(data/history)끼리 견준 것이다. 예측이 아니고 투자 판단이나 권유가 아니다.",
-  "asof": "2026-12-09",
+  "asof": "2026-12-14",
   "headline": [
-    "핵심 신호 2/11 · 1주 전 2/11",
-    "1주 사이 바뀐 규칙 없음",
-    "국면 후보 A′ · 1주 전 A′"
+    "핵심 신호 1/11 · 1주 전 2/11",
+    "1주 사이 바뀐 규칙 1개: 지준과 통화승수(충족→미충족)",
+    "국면 후보 판정불가 · 1주 전 A′"
   ],
   "windows": [
     {
       "key": "prev",
       "label": "직전 기록",
-      "from": "2026-12-08",
-      "rules": [],
+      "from": "2026-12-09",
+      "rules": [
+        {
+          "key": "reserves_multiplier",
+          "title": "지준과 통화승수",
+          "from": "met",
+          "to": "not_met"
+        }
+      ],
       "met": {
         "from": 2,
-        "to": 2,
+        "to": 1,
         "total_from": 13,
         "total_to": 13
       },
       "core": {
         "from": "2/11",
-        "to": "2/11"
+        "to": "1/11"
       },
       "neutral": {
         "from": "0/2",
@@ -30,38 +37,40 @@
       },
       "candidate": {
         "from": "A′",
-        "to": "A′"
+        "to": "판정불가"
       },
       "transition": {
         "from": 0,
-        "to": 0
+        "to": 1
       },
       "health": {
         "lost": [],
         "recovered": [],
         "stale": [],
-        "fresh": [
-          {
-            "series": "DEXKOUS",
-            "label": "원/달러"
-          }
-        ]
+        "fresh": []
       }
     },
     {
       "key": "w1",
       "label": "1주 전",
-      "from": "2026-12-02",
-      "rules": [],
+      "from": "2026-12-04",
+      "rules": [
+        {
+          "key": "reserves_multiplier",
+          "title": "지준과 통화승수",
+          "from": "met",
+          "to": "not_met"
+        }
+      ],
       "met": {
         "from": 2,
-        "to": 2,
+        "to": 1,
         "total_from": 13,
         "total_to": 13
       },
       "core": {
         "from": "2/11",
-        "to": "2/11"
+        "to": "1/11"
       },
       "neutral": {
         "from": "0/2",
@@ -69,11 +78,11 @@
       },
       "candidate": {
         "from": "A′",
-        "to": "A′"
+        "to": "판정불가"
       },
       "transition": {
         "from": 0,
-        "to": 0
+        "to": 1
       },
       "health": {
         "lost": [],
@@ -85,17 +94,24 @@
     {
       "key": "w4",
       "label": "4주 전",
-      "from": "2026-11-11",
-      "rules": [],
+      "from": "2026-11-15",
+      "rules": [
+        {
+          "key": "reserves_multiplier",
+          "title": "지준과 통화승수",
+          "from": "met",
+          "to": "not_met"
+        }
+      ],
       "met": {
         "from": 2,
-        "to": 2,
+        "to": 1,
         "total_from": 13,
         "total_to": 13
       },
       "core": {
         "from": "2/11",
-        "to": "2/11"
+        "to": "1/11"
       },
       "neutral": {
         "from": "0/2",
@@ -103,11 +119,11 @@
       },
       "candidate": {
         "from": "A′",
-        "to": "A′"
+        "to": "판정불가"
       },
       "transition": {
         "from": 1,
-        "to": 0
+        "to": 1
       },
       "health": {
         "lost": [],
@@ -117,8 +133,15 @@
       }
     }
   ],
-  "recent_from": "2026-11-10",
+  "recent_from": "2026-11-15",
   "recent": [
+    {
+      "date": "2026-12-14",
+      "key": "reserves_multiplier",
+      "title": "지준과 통화승수",
+      "from": "met",
+      "to": "not_met"
+    },
     {
       "date": "2026-11-28",
       "key": "reserves_multiplier",
