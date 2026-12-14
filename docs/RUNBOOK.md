@@ -46,7 +46,7 @@ README의 해당 절, 두 워크플로(`.github/workflows/daily.yml` · `evening
 | 봇 커밋 뒤 실자료 테스트 실패 | 메일 | alert 잡 | 판은 이미 나갔다. `PublishedTest` · `PublishedFileTest`의 기대와 어긋남 — 테스트의 기대가 낡았는지 먼저 | 테스트(`scripts/evening/test_digest_more.py` · `test_digest_picks.py` · `test_evening_site_more.py`)나 판을 만든 코드 | publish 잡 '실자료 테스트' 로그 |
 | Pages 배포 실패 | 메일 | alert 잡 | 올리기·배포 실패(재시도 포함). main에는 판이 있다 | 없음 | 22:41 감시가 다시 배포하거나 Run workflow |
 | 내리기는 main 가지에서만 돈다 | 메일(그 실행 실패) | check 잡 | 다른 가지를 골라 '내리기'를 눌렀다 — 아무것도 내리지 않았다 | 없음 | 가지를 main으로 골라 다시 실행 |
-| 꼭 볼 것 0건이 3판 연속 | 경고 | alert 잡 | 판은 정상. 아래 채널 경고가 함께 있으면 그 채널부터 | `scripts/evening/digest_rules.py`(게이트 숫자) | 판의 `funnel.shadow`(문턱 후보별 묶음 수 — `near_s4` · `bond2_ab` 등) |
+| 꼭 볼 것 0건이 3판 연속 | 경고 | alert 잡 | 판은 정상. 아래 채널 경고가 함께 있으면 그 채널부터 | `scripts/evening/digest_rules.py`(게이트 숫자) | 판의 `funnel.shadow`(문턱 후보별 묶음 수 — `near_s3` · `bond2_ab` 등. 문턱이 4.0이 된 2026-12-14 뒤로 `near_s4`는 늘 0) |
 | 채널 제목 해시가 목록과 다르다 | 경고 | alert 잡 | 그 채널을 읽지 않는다(5판째에 메일 한 번) | `data/sources.json`의 `title_sha` | 제목만 바뀐 것이면 collect 로그의 `title_sha=` 값을 옮긴다 · 다른 채널로 넘어갔으면 뺀다 |
 | 글 번호가 거꾸로 갔다 | 경고 | alert 잡 | 이름이 다른 채널로 넘어갔을 수 있다 — 스스로 풀리지 않는다 | `data/sources.json` | 채널 확인 뒤 한 판 동안 빼거나 `off` → 되돌리면 새로 읽는다 |
 | 채널 확인 필요 | 경고 | alert 잡 | 채널 코드 사유(title · rewind · 채권 채널 3판 연속 안 읽힘) | `data/sources.json` | `data/digest_status.json`의 `code` · `fail_streak` |

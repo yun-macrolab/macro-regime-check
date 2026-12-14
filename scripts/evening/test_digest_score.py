@@ -113,7 +113,7 @@ class DesignExamplesTest(unittest.TestCase):
         korea = {**F.korea(), "calendar": {"rows": [{"date": "2026-10-08", "tenor": "5년"}]}, "offerings": []}
         got = one(team(BONDS[:1], ["국고채 입찰"]), korea=korea)
         self.assertEqual(got["score"], {"total": 4.0, "C": 2.0, "X": 0, "K": 1.0, "E": 1.0, "M": 0, "Y": 0, "P": 0, "L": None})
-        self.assertEqual((got["gate"], got["pick"]), ({"pass": False, "fails": ["sources", "score"]}, "rest"))     # '채권 단독' 줄
+        self.assertEqual((got["gate"], got["pick"]), ({"pass": False, "fails": ["sources"]}, "rest"))     # '채권 단독' 줄 — 4.0은 점수 문턱에 닿는다
         two = one(team(BONDS[:2], ["국고채 입찰"]), korea=korea)                      # 2곳이면 5.0 통과
         self.assertEqual((two["score"]["total"], two["score"]["C"], two["gate"]["pass"], two["pick"]), (5.0, 3.0, True, "must"))
 

@@ -94,6 +94,8 @@
 #           새 스냅샷이 아님)만 그날 알림(alert)에 넣는다. partial(일부 묶음만 실패)은 종료 기록 단계의 경고 줄뿐이고, 오래가는 묶음
 #           실패는 참고 카드 수신 상태 점검(ref_health.py의 한국 시장 묶음 층)이 실패한 예약 3번째 · 형식 사유의 첫 실패 · 월요일
 #           요약에 한 번씩 올린다(전에는 외국인 순매수 둘이 KRX 403으로 막힌 11-28부터 예약마다 같은 메일이 왔다).
+#           그 둘(foreign3 · foreign10)은 2026-12-04부터 PC 게시기(scripts/foreign_push.py → data/foreign_flows.json)가 KRX에서 받아
+#           올리고, 이 잡의 korea_market.py는 그 파일만 읽는다(KRX 요청 없음). 게시기가 멈추면 ref_health.py의 PC 층 foreign(7일)이 올린다.
 #           봇 커밋의 push가 밀리면(pull --rebase와 push 사이에 main에 새 커밋 — non-fast-forward) 5초 쉬고 한 번만 다시 rebase·push한다.
 #           rebase로 main의 새 커밋을 받은 때는(처음·재시도 모두) push 전에 최종 트리로 공개 전 검사를 다시 돌고, 걸리면 push하지 않는다.
 #           봇 커밋 뒤에 실자료 테스트를 돈다(check에서 뺀 것). 커밋·배포는 이미 끝나 공개를 막지 않고, 실패하면 결과(realdata)를
@@ -475,7 +477,7 @@ jobs:
         run: |
           mkdir -p data
           python scripts/write_status.py --fetch "$FETCH" --render "$RENDER" --step-summary "$GITHUB_STEP_SUMMARY" --github-output "$GITHUB_OUTPUT"
-      # 참고 카드 수신 상태 — data/*.json의 칸별 failed_since와 PC 층 셋의 날짜만 읽는다(요청·쓰기 없음). 문턱에 처음 닿은 예약 · 설정 사유
+      # 참고 카드 수신 상태 — data/*.json의 칸별 failed_since와 PC 층 넷의 날짜만 읽는다(요청·쓰기 없음). 문턱에 처음 닿은 예약 · 설정 사유
       # 첫 예약 · 월요일 요약에만 ref_alert=1(머리말 update). 출력은 카드 키·칸 키·층 이름·사유 코드·일수뿐, 표는 실행 요약에. 실패해도 갱신은 그대로
       - name: 참고 카드 수신 상태 점검
         id: ref
@@ -686,7 +688,7 @@ jobs:
           # 예약 실행과 PC가 건 실행에서만 — 운영자가 누른 수동 실행은 점검 단계의 경고 줄뿐(메일 없음). 문턱 첫 예약 · 설정 사유 첫 예약 ·
           # 월요일 요약에만 1이라 매일 같은 메일이 아니다
           if [ "$SCHEDULED" = "true" ] && [ "$REF_ALERT" = "1" ]; then
-            echo "::error::참고 카드가 오래 받지 못했거나 PC 층이 멈춤(카드.칸:사유:일수 · 층:코드:일수 — 일간·주간 7일 · 월간 40일 · 한국 시장 묶음(korea) 실패한 예약 3번째 · 형식 사유는 첫 실패 · 연준 인물 발언(remarks) 10일 · 평가사 주간(fiweekly) 21일 · 저녁 AI 요약(picks) 평일 2판 넘게 뒤의 문턱에 처음 닿은 예약 실행, 연락처 비밀값 같은 설정 사유의 첫 예약, 월요일 요약에만 메일): $REF_SUMMARY — 화면은 직전 값과 '받지 못함'을 보여 준다. 표는 update 잡의 실행 요약, 원인은 그 카드 단계의 로그(PC 층은 PC의 게시기 로그와 예약 작업). no_ua면 SEC_USER_AGENT 비밀값을 넣는다"
+            echo "::error::참고 카드가 오래 받지 못했거나 PC 층이 멈춤(카드.칸:사유:일수 · 층:코드:일수 — 일간·주간 7일 · 월간 40일 · 한국 시장 묶음(korea) 실패한 예약 3번째 · 형식 사유는 첫 실패 · 연준 인물 발언(remarks) 10일 · 평가사 주간(fiweekly) 21일 · 외국인 국채선물 순매수(foreign) 7일 · 저녁 AI 요약(picks) 평일 2판 넘게 뒤의 문턱에 처음 닿은 예약 실행, 연락처 비밀값 같은 설정 사유의 첫 예약, 월요일 요약에만 메일): $REF_SUMMARY — 화면은 직전 값과 '받지 못함'을 보여 준다. 표는 update 잡의 실행 요약, 원인은 그 카드 단계의 로그(PC 층은 PC의 게시기 로그와 예약 작업). no_ua면 SEC_USER_AGENT 비밀값을 넣는다"
           fi
           # 잡무 달력 — 예약 · PC 실행에서만(운영자가 누른 수동 실행은 점검 단계의 경고 줄뿐). 기한 + 14일 첫 예약 · 월요일 요약에만 1
           if [ "$SCHEDULED" = "true" ] && [ "$MAINT_ALERT" = "1" ]; then

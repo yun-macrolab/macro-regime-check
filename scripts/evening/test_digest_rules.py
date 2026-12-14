@@ -40,16 +40,19 @@ class NumbersTableTest(unittest.TestCase):
         self.assertEqual(sum(TH[k] for k in ("c_cap", "x_cap", "k_cap", "e_cap", "m_cap", "y_cap")), TH["s_max"])
         self.assertEqual(TH["p_repeat"] + TH["p_fwd"] + TH["p_c_only_etc"], TH["p_cap"])
         self.assertEqual((TH["w"]["bond"], TH["w"]["analyst"], TH["w"]["personal"]), (2.0, 1.0, 0.5))
-        self.assertEqual((TH["w_wire"], TH["gate_s"]), (0.25, 5.0))
+        self.assertEqual((TH["w_wire"], TH["gate_s"]), (0.25, 4.0))                  # 2026-12-14 운영자 결정: 5.0 → 4.0
 
     def test_design_examples(self):
         # 미 고용 발표일: 채권 3 · 애널 2 · 개인 3 · 속보형 → C 6.75, 세 그룹 X 1.5, A급 + 결과 낱말 K 2.25, 일정 E 2.0 = 12.5
         c = group_score("bond", 3) + group_score("analyst", 2) + group_score("personal", 3) + TH["w_wire"]
         self.assertEqual((group_score("bond", 3), group_score("analyst", 2), group_score("personal", 3), c), (4.0, 1.5, 1.0, 6.75))
         self.assertEqual(c + TH["x_cap"] + TH["k_cap"] + TH["e"]["A"], 12.5)
-        # 채권 1곳만 쓴 국고 5년 입찰: 2.0 + B 1.0 + 일정 B 1.0 = 4.0 탈락, 2곳이면 5.0 통과
-        self.assertLess(group_score("bond", 1) + TH["k"]["B"] + TH["e"]["B"], TH["gate_s"])
-        self.assertEqual(group_score("bond", 2) + TH["k"]["B"] + TH["e"]["B"], TH["gate_s"])
+        # 채권 1곳만 쓴 국고 5년 입찰: 2.0 + B 1.0 + 일정 B 1.0 = 4.0 — 점수는 문턱에 닿지만 원천이 1곳이라 탈락(sources), 2곳이면 5.0 통과
+        self.assertEqual(group_score("bond", 1) + TH["k"]["B"] + TH["e"]["B"], TH["gate_s"])
+        self.assertLess(TH["e"]["B"], TH["gate_bond_alone_e"])                           # 채권 1곳 예외는 일정 가산 2.0부터
+        self.assertGreater(group_score("bond", 2) + TH["k"]["B"] + TH["e"]["B"], TH["gate_s"])
+        # 채권 2곳 + B급 낱말(일정 없음) = 4.0 — 문턱을 4.0으로 내린 뒤로 같은 숫자 없이도 통과한다
+        self.assertEqual(group_score("bond", 2) + TH["k"]["B"], TH["gate_s"])
         # 개인 4곳 + 속보형이 돌린 소문: 1.0 + 0.25 + B 1.0 = 2.25 탈락
         self.assertEqual(group_score("personal", 4) + TH["w_wire"] + TH["k"]["B"], 2.25)
 

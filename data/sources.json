@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated": "2026-11-23",
+ "updated": "2026-12-14",
  "groups": [
   {"id": "bond", "label": "채권"},
   {"id": "analyst", "label": "애널"},
@@ -34,7 +34,6 @@
   {"handle": "ihresearch", "label": "IH Research", "group": "personal", "role": "source", "title_sha": "9e3f646239c2451a"},
   {"handle": "paranhanl20", "label": "파하의 아카이빙 노트", "group": "personal", "role": "source", "title_sha": "245f845506595a54"},
   {"handle": "greentea2016", "label": "그린", "group": "personal", "role": "source", "title_sha": "8b9236867da1c7c5"},
-  {"handle": "desperatestudycafe", "label": "간절한 투자스터디카페", "group": "personal", "role": "source", "title_sha": "8d88ce31d7efe51b"},
   {"handle": "aethersemiconductor", "label": "에테르의 일본&미국 리서치", "group": "personal", "role": "source", "title_sha": "cb67170a452a68c9"},
   {"handle": "habit4117", "label": "습관이 부자를 만든다", "group": "personal", "role": "wire", "title_sha": "36e11e0400bb14fb"},
   {"handle": "insidertracking", "label": "미국 주식 인사이더", "group": "personal", "role": "wire", "title_sha": "e9cd31b119b79f45"},

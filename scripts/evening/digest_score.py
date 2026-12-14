@@ -272,6 +272,7 @@ def shadow(scored):
       bond2_ab      채권 원천 2곳 이상 + A·B급 낱말 · bond2_ab_num 그 가운데 숫자 칸이 있는 것
       cross_ab      채권 1곳 이상 + 애널이나 개인 1곳 이상 + A·B급 낱말 · cross_ab_num 그 가운데 숫자 칸이 있는 것
       num_path      S가 gate_s 미만인데 숫자 경로로 통과한 묶음(후보에 든다)
+      gate_s와 gate_num_s가 같은 동안(2026-12-14부터 둘 다 4.0)에는 near_s4 · near_s45 · num_path가 늘 0이다
       rest_pool     나머지 표에 들 수 있던 묶음(30줄 상한 · 숨김 전) · rest_noterm 그 가운데 사전 낱말이 없는 것"""
     cs = [c for c in scored if any(m["role"] == "source" for m in c["members"])]
     out = {f"{k}_{code}": 0 for k in ("fail", "only") for code in S.GATE_CODES}
