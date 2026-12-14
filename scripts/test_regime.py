@@ -4,7 +4,7 @@
 실행:  python -m unittest discover -s scripts   (저장소 루트에서)
 네트워크 불필요 — FRED는 합성 CSV 캐시로 대체하고 urlopen은 몽키패치한다.
 """
-import os, re, sys, json, math, datetime, tempfile, unittest, shutil, subprocess
+import os, re, sys, json, math, time, datetime, tempfile, threading, unittest, shutil, subprocess
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPTS)
@@ -990,9 +990,22 @@ class BuildTest(unittest.TestCase):
             series, sources, _ = rck.load_all(os.path.join(self.work, "fred"), False, TODAY)
         finally:
             ff.load = orig
-        self.assertEqual(len(calls), rck.MAX_MISSING + 1)         # 초과 확정 뒤엔 더 기다리지 않는다
+        # 초과 확정 뒤엔 새 요청을 시작하지 않는다. 2026-12-14 동시 수신: 초과가 확정되는 순간 이미 보낸 요청이
+        # 많아야 FETCH_WORKERS − 1개 더 있을 수 있어, 기대값을 '정확히 MAX_MISSING + 1'에서 이 범위로 바꿨다
+        self.assertGreaterEqual(len(calls), rck.MAX_MISSING + 1)
+        self.assertLessEqual(len(calls), rck.MAX_MISSING + rck.FETCH_WORKERS)
+        self.assertLess(len(calls), len(rr.SERIES))
         self.assertTrue(all(s is None for s in series.values()))
         self.assertTrue(any("중단" in v.get("error", "") for v in sources.values()))
+        # 문턱을 정확히: 하나씩 받으면(FETCH_WORKERS 1) 호출은 앞 MAX_MISSING + 1개에서 멈춘다
+        del calls[:]
+        orig_workers = rck.FETCH_WORKERS
+        ff.load, rck.FETCH_WORKERS = boom, 1
+        try:
+            rck.load_all(os.path.join(self.work, "fred"), False, TODAY)
+        finally:
+            ff.load, rck.FETCH_WORKERS = orig, orig_workers
+        self.assertEqual(calls, list(rr.SERIES)[:rck.MAX_MISSING + 1])
 
     def _load_all_with(self, fake, budget):
         orig, orig_budget = ff.load, rck.BUDGET_SEC
@@ -1020,6 +1033,227 @@ class BuildTest(unittest.TestCase):
         self._load_all_with(spy, budget=10)
         self.assertEqual(len(timeouts), len(rr.SERIES))
         self.assertTrue(all(0 < t <= 10 for t in timeouts))
+
+    # ----- 동시 수신(2026-12-14) — 건당 지연을 주는 가짜 수신. 네트워크 없음 -----
+
+    def _slow_net(self, delay, calls=None, fail=(), cache=()):
+        """ff.load 대역: delay초(숫자, 또는 sid → 초 함수) 뒤에 캐시 파일 내용을 '수신'한 것처럼 돌려준다.
+        fail에 든 시리즈는 실패, cache에 든 시리즈는 캐시 대체로."""
+        real = ff.load
+
+        def fake(sid, cache_dir, offline=False, timeout=None):
+            if calls is not None:
+                calls.append((sid, threading.get_ident()))
+            time.sleep(delay(sid) if callable(delay) else delay)
+            if sid in fail:
+                raise RuntimeError(f"{sid}: 수신 실패(TimeoutError: timed out), 캐시 없음")
+            s, _ = real(sid, cache_dir, offline=True)
+            return s, ("cache" if sid in cache else "net")
+        return fake
+
+    def _patched(self, fake, budget, workers=None):
+        """ff.load · BUDGET_SEC · FETCH_WORKERS를 바꿔 끼우고, 되돌리는 함수를 돌려준다."""
+        orig = (ff.load, rck.BUDGET_SEC, rck.FETCH_WORKERS)
+        ff.load, rck.BUDGET_SEC = fake, budget
+        if workers is not None:
+            rck.FETCH_WORKERS = workers
+
+        def restore():
+            ff.load, rck.BUDGET_SEC, rck.FETCH_WORKERS = orig
+        return restore
+
+    def _load_all_net(self, fake, budget, workers=None, offline=False):
+        restore = self._patched(fake, budget, workers)
+        try:
+            return rck.load_all(os.path.join(self.work, "fred"), offline, TODAY)
+        finally:
+            restore()
+
+    @staticmethod
+    def _sequential_reference(cache_dir, offline, today):
+        """2026-12-14 이전의 load_all(하나씩 차례로) 그대로 — 동시 수신 결과의 꼴·차례·문구를 이것과 견준다."""
+        series, sources, warns, missing = {}, {}, [], 0
+        deadline = time.monotonic() + rck.BUDGET_SEC
+        for sid, (label, freq, _) in rr.SERIES.items():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                missing += 1
+                series[sid], sources[sid] = None, {"source": None, "error": f"중단(시간 상한 {rck.BUDGET_SEC}초 초과)"}
+                warns.append(f"{sid}({label}) 미수신: 시간 상한 {rck.BUDGET_SEC}초 초과")
+                continue
+            if missing > rck.MAX_MISSING:
+                series[sid], sources[sid] = None, {"source": None, "error": "중단(미수신 초과)"}
+                continue
+            try:
+                s, src = ff.load(sid, cache_dir, offline=offline, timeout=min(ff.TIMEOUT, remaining))
+                s = [x for x in s if x[0] <= today]
+                if not s:
+                    raise RuntimeError(f"{today} 이전 관측치 없음")
+            except Exception as e:
+                missing += 1
+                series[sid], sources[sid] = None, {"source": None, "error": str(e)}
+                warns.append(f"{sid}({label}) 미수신: {e}")
+                continue
+            series[sid] = s
+            if src == "cache" and not offline:
+                missing += 1
+                warns.append(f"{sid}({label}) FRED 수신 실패 → 캐시 사용")
+            age = ff.freshness_days(s, today)
+            sources[sid] = {"source": src, "last": rck._iso(s[-1][0]), "n": len(s), "age_days": age}
+            if age is not None and age > rr.STALE_DAYS[freq]:
+                warns.append(f"{sid}({label}) 마지막 관측 {rck._iso(s[-1][0])} — {age}일 경과")
+        return series, sources, warns
+
+    def test_parallel_fetch_fits_budget_that_sequential_cannot(self):
+        # 건당 0.2초 × 23개 = 4.6초 > 예산 4초. 하나씩이면 예산이 끝나 그날을 기록하지 못하고, 6개씩이면 네 번(약 0.8초)에 다 받는다.
+        # 경과 시간은 단정하지 않는다(느린 실행기에서 흔들린다) — 결과(전부 수신 · 여러 스레드)로만 본다
+        n = len(rr.SERIES)
+        self.assertGreater(0.2 * n, 4)
+        restore = self._patched(self._slow_net(0.2), budget=4, workers=1)
+        try:
+            with self.assertRaises(RuntimeError) as cm:
+                rck.build(self.work, TODAY, offline=False)
+        finally:
+            restore()
+        self.assertRegex(str(cm.exception), r"^미수신 \d+개·캐시 대체 0개")
+        self.assertFalse(os.path.exists(os.path.join(self.work, "raw", "latest.json")))
+        calls = []
+        restore = self._patched(self._slow_net(0.2, calls), budget=4)
+        try:
+            res = rck.build(self.work, TODAY, offline=False)
+        finally:
+            restore()
+        self.assertEqual((res["status"], res["net"], res["cache"], res["missing"]), ("ok", n, 0, 0))
+        self.assertEqual(sorted(sid for sid, _ in calls), sorted(rr.SERIES))      # 시리즈마다 한 번씩
+        self.assertGreater(len({t for _, t in calls}), 1)                          # 여러 스레드에서
+        self.assertLessEqual(len({t for _, t in calls}), rck.FETCH_WORKERS)
+        self.assertEqual(self._raw()["date"], "2026-09-22")
+
+    def test_parallel_fetch_too_many_missing_writes_nothing(self):
+        # 동시에 받아도 약속은 같다: 미수신 + 캐시 대체가 MAX_MISSING을 넘으면 그날을 기록하지 않는다
+        rck.build(self.work, TODAY, offline=True)
+        before = self._raw()
+        ids = list(rr.SERIES)
+        nxt = TODAY + datetime.timedelta(days=1)
+        # 캐시 대체는 마지막 시리즈에 둔다 — 세 번째가 세어진 뒤 시작할 요청이 없어 '중단'이 섞이지 않는다(문구가 정해진다)
+        restore = self._patched(self._slow_net(0.02, fail={ids[1], ids[9]}, cache={ids[-1]}), budget=10)
+        try:
+            with self.assertRaises(RuntimeError) as cm:
+                rck.build(self.work, nxt, offline=False)
+        finally:
+            restore()
+        self.assertIn("미수신 2개·캐시 대체 1개", str(cm.exception))
+        self.assertIn("결과를 기록하지 않음(직전 결과 유지)", str(cm.exception))
+        self.assertEqual(self._raw(), before)
+        self.assertFalse(os.path.exists(os.path.join(self.work, "raw", "history", nxt.isoformat() + ".json")))
+        # 둘까지는 기록한다(경계)
+        restore = self._patched(self._slow_net(0.02, fail={ids[1]}, cache={ids[20]}), budget=10)
+        try:
+            res = rck.build(self.work, nxt, offline=False)
+        finally:
+            restore()
+        self.assertEqual((res["status"], res["net"], res["cache"], res["missing"]), ("ok", len(ids) - 2, 1, 1))
+
+    def test_parallel_fetch_stops_starting_requests_after_max_missing(self):
+        # 전부 실패하는 장애: 초과가 확정된 뒤에는 새 요청을 시작하지 않는다(많아야 MAX_MISSING + FETCH_WORKERS개) — 23개를 다 기다리지 않는다
+        calls, ids = [], list(rr.SERIES)
+        series, sources, warns = self._load_all_net(self._slow_net(0.05, calls, fail=set(ids)), budget=10)
+        self.assertGreaterEqual(len(calls), rck.MAX_MISSING + 1)
+        self.assertLessEqual(len(calls), rck.MAX_MISSING + rck.FETCH_WORKERS)
+        self.assertTrue(all(s is None for s in series.values()))
+        called = {sid for sid, _ in calls}
+        for sid in ids:
+            label = rr.SERIES[sid][0]
+            if sid in called:
+                self.assertEqual(sources[sid], {"source": None, "error": f"{sid}: 수신 실패(TimeoutError: timed out), 캐시 없음"})
+                self.assertIn(f"{sid}({label}) 미수신: {sid}: 수신 실패(TimeoutError: timed out), 캐시 없음", warns)
+            else:
+                self.assertEqual(sources[sid], {"source": None, "error": "중단(미수신 초과)"})
+                self.assertFalse(any(w.startswith(sid + "(") for w in warns))     # 시도하지 않은 것은 경고 줄이 없다(예전과 같다)
+
+    def test_parallel_fetch_budget_spent_wording(self):
+        # 예산이 끝난 뒤 차례가 온 시리즈: sources의 error와 warns 문구는 예전과 같다. 이미 보낸 요청은 받는다.
+        # 어느 시리즈부터 늦는지는 스레드가 엇갈리면 달라질 수 있어, 첫 시리즈(받음)와 마지막 시리즈(늦음)만 못 박는다
+        ids = list(rr.SERIES)
+        series, sources, warns = self._load_all_net(self._slow_net(0.5), budget=2, workers=2)
+        late = [sid for sid in ids if series[sid] is None]
+        self.assertGreater(len(late), rck.MAX_MISSING)
+        self.assertLess(len(late), len(ids))
+        self.assertNotIn(ids[0], late)
+        self.assertIn(ids[-1], late)
+        for sid in late:
+            self.assertEqual(sources[sid], {"source": None, "error": "중단(시간 상한 2초 초과)"})
+            self.assertIn(f"{sid}({rr.SERIES[sid][0]}) 미수신: 시간 상한 2초 초과", warns)
+        for sid in ids:
+            if sid not in late:
+                self.assertEqual(sources[sid]["source"], "net")
+        restore = self._patched(self._slow_net(0.5), budget=2, workers=2)
+        try:
+            with self.assertRaises(RuntimeError) as cm:
+                rck.build(self.work, TODAY, offline=False)
+        finally:
+            restore()
+        self.assertRegex(str(cm.exception), r"^미수신 \d+개·캐시 대체 0개\(")
+
+    def test_parallel_fetch_keeps_key_order_and_shape(self):
+        # 뒤 차례 시리즈가 먼저 끝나도 결과는 rr.SERIES 차례 — 이전 구현(하나씩)과 series · sources · warns가 글자까지 같다
+        ids = list(rr.SERIES)
+        fail, cache = {ids[5]}, {ids[12]}
+        delay = lambda sid: 0.004 * (len(ids) - ids.index(sid))        # 앞 차례일수록 늦게 끝난다
+        fake = self._slow_net(delay, fail=fail, cache=cache)
+        got = self._load_all_net(fake, budget=10)
+        restore = self._patched(fake, budget=10)
+        try:
+            want = self._sequential_reference(os.path.join(self.work, "fred"), False, TODAY)
+        finally:
+            restore()
+        self.assertEqual(got, want)
+        series, sources, warns = got
+        self.assertEqual((list(series), list(sources)), (ids, ids))
+        self.assertEqual([list(v) for v in sources.values() if v["source"]],
+                         [["source", "last", "n", "age_days"]] * (len(ids) - 1))
+        self.assertEqual(list(sources[ids[5]]), ["source", "error"])
+        self.assertEqual(warns, want[2])                               # 경고 줄 차례도
+        self.assertIn(f"{ids[12]}({rr.SERIES[ids[12]][0]}) FRED 수신 실패 → 캐시 사용", warns)
+
+    def test_offline_reads_cache_one_by_one(self):
+        # --offline은 예전 그대로: 한 스레드에서 rr.SERIES 차례로, 결과도 이전 구현과 같다
+        calls, real = [], ff.load
+
+        def spy(sid, cache_dir, offline=False, timeout=None):
+            calls.append((sid, threading.get_ident(), offline))
+            return real(sid, cache_dir, offline=offline, timeout=timeout)
+        os.remove(os.path.join(self.work, "fred", "SOFR.csv"))
+        got = self._load_all_net(spy, budget=10, offline=True)
+        self.assertEqual([c[0] for c in calls], list(rr.SERIES))
+        self.assertEqual(len({c[1] for c in calls}), 1)
+        self.assertTrue(all(c[2] for c in calls))
+        self.assertEqual(got, self._sequential_reference(os.path.join(self.work, "fred"), True, TODAY))
+        self.assertEqual(got[1]["SOFR"], {"source": None, "error": "SOFR: 수신 실패(offline), 캐시 없음"})
+
+    def test_parallel_fetch_writes_each_cache_file_whole(self):
+        # 캐시 파일은 시리즈마다 따로다 — 동시에 써도 서로 덮지 않고 임시 파일이 남지 않는다(ff.load 진짜 경로)
+        cache_dir = os.path.join(self.work, "fred")
+        texts = {}
+        for sid in rr.SERIES:
+            with open(os.path.join(cache_dir, sid + ".csv"), encoding="utf-8") as f:
+                texts[sid] = f.read()
+        fresh = os.path.join(self.tmp, "fresh")
+        orig = ff.urlopen_text
+
+        def fake(url, timeout=None):
+            time.sleep(0.01)
+            return texts[url.rsplit("=", 1)[-1]]
+        ff.urlopen_text = fake
+        try:
+            series, sources, _ = rck.load_all(fresh, False, TODAY)
+        finally:
+            ff.urlopen_text = orig
+        self.assertTrue(all(v["source"] == "net" for v in sources.values()))
+        self.assertEqual(sorted(os.listdir(fresh)), sorted(sid + ".csv" for sid in rr.SERIES))
+        for sid in rr.SERIES:
+            with open(os.path.join(fresh, sid + ".csv"), encoding="utf-8") as f:
+                self.assertEqual(f.read(), texts[sid])
 
 
 def run_cli(script, *args):

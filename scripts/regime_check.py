@@ -17,7 +17,7 @@ raw/와 fred/에는 재배포가 제한된 시리즈(S&P·ICE)의 원값과 Mood
 사용법:
   python regime_check.py [--work .work] [--date YYYY-MM-DD] [--offline] [--prev-regime A]
 """
-import os, sys, json, argparse, datetime, time
+import os, sys, json, argparse, datetime, time, threading, concurrent.futures
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPTS)
@@ -27,7 +27,8 @@ import regime_rules as rr
 SCHEMA = 2
 DEFAULT_WORK = os.path.join(os.path.dirname(SCRIPTS), ".work")
 MAX_MISSING = 2                              # 미수신+캐시 대체가 이보다 많으면 그날 결과를 기록하지 않는다(직전 결과 유지)
-BUDGET_SEC = 60                              # 23개 수신 전체 시간 상한 — 느린 날에도 스케줄 작업이 제한 시간 안에 끝나게
+FETCH_WORKERS = 6                            # 동시에 받는 개수 — 2026-12-14 실측: 요청 하나에 8~12초가 걸린 날 23개가 40초에 끝났다(하나씩이면 60초에 6개)
+BUDGET_SEC = 90                              # 23개 수신 전체 시간 상한 — 6개씩 네 번 × 요청 상한 15초 = 60초에 여유 30초, 단계 제한(3분)의 절반
 SINCE_1990 = datetime.date(1990, 1, 1)
 CI_BREAK = datetime.date(2025, 1, 1)         # BUSLOANS 분류 변경: 이 날 이후 기준치만 YoY 유효
 
@@ -50,37 +51,62 @@ def _write_text(path, text):
 # ---------- 수신 ----------
 
 def load_all(cache_dir, offline, today):
-    """모든 시리즈 수신. 미수신이 MAX_MISSING을 넘는 순간 나머지는 시도하지 않는다
-    (FRED가 요청마다 15초씩 멈추는 장애 때 23×15초를 기다리지 않기 위해 — 어차피 그 달은 기록되지 않는다).
-    실패 없이 느리기만 한 날을 위해 전체 시간도 BUDGET_SEC로 묶는다: 요청마다 남은 예산을 타임아웃으로 주고,
-    예산을 다 쓰면 나머지는 미수신 처리한다.
+    """모든 시리즈 수신 — 온라인이면 FETCH_WORKERS개씩 동시에 받는다(오프라인은 캐시만 읽으므로 하나씩, 예전과 같은 차례).
+    미수신이 MAX_MISSING을 넘는 순간 아직 시작하지 않은 요청은 시도하지 않는다(FRED가 요청마다 15초씩 멈추는 장애 때
+    오래 기다리지 않기 위해 — 어차피 그날은 기록되지 않는다). 그때 이미 보낸 요청(많아야 FETCH_WORKERS − 1개)은 끝까지 받는다.
+    실패 없이 느리기만 한 날을 위해 전체 시간도 BUDGET_SEC로 묶는다: 요청마다 시작할 때 남은 예산을 타임아웃으로 주고,
+    예산을 다 쓰면 아직 시작하지 않은 것은 미수신 처리한다.
     온라인 실행에서 FRED 요청이 실패해 캐시로 대신한 시리즈도 '받지 못한 것'으로 센다(값은 캐시로 계산에 쓴다).
+    캐시 파일(과 그 임시 파일)은 시리즈마다 달라 동시에 써도 겹치지 않는다. 결과는 받은 차례가 아니라 rr.SERIES 차례로 싣는다.
     관측치는 today 이하만 쓴다(--date로 과거 날짜를 주면 그 시점까지)."""
-    series, sources, warns, missing = {}, {}, [], 0          # missing = 미수신 + (온라인일 때) 캐시 대체
     deadline = time.monotonic() + BUDGET_SEC
-    for sid, (label, freq, _) in rr.SERIES.items():
+    lock, state = threading.Lock(), {"missing": 0}           # missing = 미수신 + (온라인일 때) 캐시 대체
+
+    def miss():
+        with lock:
+            state["missing"] += 1
+
+    def fetch(sid):
+        """("ok", 시계열, 출처) | ("fail", 오류) | ("budget",) | ("stop",) — 판단은 이 요청을 시작하는 순간에 한다."""
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            missing += 1
-            series[sid], sources[sid] = None, {"source": None, "error": f"중단(시간 상한 {BUDGET_SEC}초 초과)"}
-            warns.append(f"{sid}({label}) 미수신: 시간 상한 {BUDGET_SEC}초 초과")
-            continue
-        if missing > MAX_MISSING:
-            series[sid], sources[sid] = None, {"source": None, "error": "중단(미수신 초과)"}
-            continue
+            miss()
+            return ("budget",)
+        with lock:
+            if state["missing"] > MAX_MISSING:
+                return ("stop",)
         try:
             s, src = ff.load(sid, cache_dir, offline=offline, timeout=min(ff.TIMEOUT, remaining))
             s = [x for x in s if x[0] <= today]
             if not s:
                 raise RuntimeError(f"{today} 이전 관측치 없음")
         except Exception as e:
-            missing += 1
-            series[sid], sources[sid] = None, {"source": None, "error": str(e)}
-            warns.append(f"{sid}({label}) 미수신: {e}")
+            miss()
+            return ("fail", e)
+        if src == "cache" and not offline:
+            miss()
+        return ("ok", s, src)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1 if offline else FETCH_WORKERS) as pool:
+        got = dict(zip(rr.SERIES, pool.map(fetch, rr.SERIES)))    # 제출 차례 = rr.SERIES 차례
+
+    series, sources, warns = {}, {}, []
+    for sid, (label, freq, _) in rr.SERIES.items():
+        r = got[sid]
+        if r[0] == "budget":
+            series[sid], sources[sid] = None, {"source": None, "error": f"중단(시간 상한 {BUDGET_SEC}초 초과)"}
+            warns.append(f"{sid}({label}) 미수신: 시간 상한 {BUDGET_SEC}초 초과")
             continue
+        if r[0] == "stop":
+            series[sid], sources[sid] = None, {"source": None, "error": "중단(미수신 초과)"}
+            continue
+        if r[0] == "fail":
+            series[sid], sources[sid] = None, {"source": None, "error": str(r[1])}
+            warns.append(f"{sid}({label}) 미수신: {r[1]}")
+            continue
+        s, src = r[1], r[2]
         series[sid] = s
         if src == "cache" and not offline:
-            missing += 1
             warns.append(f"{sid}({label}) FRED 수신 실패 → 캐시 사용")
         age = ff.freshness_days(s, today)
         sources[sid] = {"source": src, "last": _iso(s[-1][0]), "n": len(s), "age_days": age}
