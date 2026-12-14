@@ -5,7 +5,7 @@
 실행:  python -m unittest discover -s scripts   (저장소 루트에서)
 네트워크 불필요 — FRED는 가짜 loader 또는 합성 캐시(--offline). 숫자는 모두 지어낸 것이다.
 """
-import os, sys, io, re, json, math, datetime, tempfile, unittest, shutil, contextlib, statistics
+import os, sys, io, re, json, math, time, datetime, tempfile, threading, unittest, shutil, contextlib, statistics
 from unittest import mock
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
@@ -83,6 +83,134 @@ class FakeFred:
         if sid in self.fail:
             raise RuntimeError(f"{sid}: 원문 사유 https://bad.invalid/xyz-77")
         return list(self.data[sid]), ("cache" if sid in self.cache else "net")
+
+
+# ---------- 동시 수신(2026-12-14) 테스트 도구 — test_ai_invest_fetch · test_macro_fetch도 가져다 쓴다. 네트워크 없음 ----------
+
+SLOW_REQUEST = 10.0                           # 느린 날의 요청 하나(초) — 2026-12-11~14에 8~12초였다
+GATE_WAIT = 30                                # GateFred: 묶음이 차기를 기다리는 실제 시간(초). 동시 수신이 깨졌을 때만 다 쓴다
+
+
+class GateFred(FakeFred):
+    """FakeFred + 가상 시계(clock). 요청이 workers개(마지막 묶음은 남은 만큼) 모이면 시계를 step초 올리고 함께 끝낸다 —
+    '요청 하나에 step초가 걸리는 날'을 실제 시간 없이 흉내 낸다(기다림도 실제 시간 여유도 없다). n = 요청할 시리즈 수.
+    묶음이 GATE_WAIT초 안에 차지 않으면(동시에 받지 않는다는 뜻) stuck을 세우고 그 뒤 요청은 바로 실패한다."""
+    def __init__(self, data, step, workers, n):
+        super().__init__(data)
+        self.step, self.workers, self.n = step, workers, n
+        self.now, self.inflight, self.done, self.round, self.stuck = 0.0, 0, 0, 0, False
+        self.threads, self.cv = [], threading.Condition()
+
+    def clock(self):
+        with self.cv:
+            return self.now
+
+    def __call__(self, sid, cache_dir, offline=False, timeout=None):
+        with self.cv:
+            self.calls.append((sid, timeout))
+            self.threads.append(threading.get_ident())
+            if self.stuck:
+                raise RuntimeError("묶음이 차지 않았다")
+            self.inflight += 1
+            mine = self.round
+            if self.inflight >= min(self.workers, self.n - self.done):
+                self.now += self.step
+                self.done += self.inflight
+                self.inflight = 0
+                self.round += 1
+                self.cv.notify_all()
+            else:
+                while self.round == mine and not self.stuck:
+                    if not self.cv.wait(GATE_WAIT):
+                        self.stuck = True
+                        self.cv.notify_all()
+                if self.stuck:
+                    raise RuntimeError("묶음이 차지 않았다")
+        return list(self.data[sid]), "net"
+
+
+class SlowFred(FakeFred):
+    """FakeFred + 요청마다 실제 delay초(숫자, 또는 sid → 초 함수)를 기다린다. threads = 부른 스레드, offline = 받은 offline 값."""
+    def __init__(self, data, delay=0.0, fail=(), cache=()):
+        super().__init__(data, fail, cache)
+        self.delay, self.threads, self.offline, self.lock = delay, [], [], threading.Lock()
+
+    def __call__(self, sid, cache_dir, offline=False, timeout=None):
+        with self.lock:
+            self.calls.append((sid, timeout))
+            self.threads.append(threading.get_ident())
+            self.offline.append(offline)
+        time.sleep(self.delay(sid) if callable(self.delay) else self.delay)
+        if sid in self.fail:
+            raise RuntimeError(f"{sid}: 원문 사유 https://bad.invalid/xyz-77")
+        return list(self.data[sid]), ("cache" if sid in self.cache else "net")
+
+
+def later_first(series, step=0.004):
+    """sid → 초: 앞 차례일수록 늦게 끝난다(받은 차례가 SERIES 차례와 거꾸로 되게)."""
+    return lambda sid: step * (len(series) - series.index(sid))
+
+
+def ticking(step):
+    """부를 때마다 step초가 흐르는 시계(자물쇠 — 여러 스레드가 불러도 한 번에 한 칸)."""
+    t, lock = [0.0], threading.Lock()
+
+    def clock():
+        with lock:
+            t[0] += step
+            return t[0]
+    return clock
+
+
+def one_by_one(mod):
+    """2026-12-14 이전의 load_all(하나씩 차례로) 그대로 — mod(ai_invest_fetch · oil_fetch · macro_fetch)의 SERIES · CACHE · BUDGET으로.
+    동시 수신 결과의 꼴 · 차례 · 문구를 이것과 견준다."""
+    def load_all(work, offline=False, fred_load=None, clock=time.monotonic, budget=mod.BUDGET, opener=None):
+        cache = os.path.join(work, mod.CACHE)
+        data, errors = {}, {}
+        deadline = clock() + budget
+        for sid in mod.SERIES:
+            left = deadline - clock()
+            if not offline and left <= 1:
+                errors[sid] = "fetch"
+                continue
+            try:
+                if fred_load:
+                    series, src = fred_load(sid, cache, offline=offline, timeout=min(ai.TIMEOUT, max(1.0, left)))
+                else:
+                    series, src = ai.load_series(sid, cache, offline, deadline, clock, opener)
+            except Exception:
+                errors[sid] = "fetch"
+                continue
+            if src != "net" and not offline:
+                errors[sid] = "cache"
+                continue
+            if not series:
+                errors[sid] = "format"
+                continue
+            data[sid] = series
+        return data, errors
+    return load_all
+
+
+def run_both(mod, tmp, name, make_fred, now, clock=None):
+    """같은 가짜 수신으로 지금 방식(<tmp>/par)과 예전 방식(<tmp>/seq)의 main을 돌린다 → (두 결과 파일의 바이트, 두 로그).
+    make_fred()는 부를 때마다 새 가짜 수신, clock()은 부를 때마다 새 시계."""
+    files, logs = [], []
+    for kind in ("par", "seq"):
+        out = os.path.join(tmp, kind, "data")
+        buf = io.StringIO()
+        kw = {"clock": clock()} if clock else {}
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            if kind == "seq":
+                with mock.patch.object(mod, "load_all", one_by_one(mod)):
+                    mod.main(["--out", out, "--work", os.path.join(tmp, kind, ".work")], fred_load=make_fred(), now=now, **kw)
+            else:
+                mod.main(["--out", out, "--work", os.path.join(tmp, kind, ".work")], fred_load=make_fred(), now=now, **kw)
+        with open(os.path.join(out, name), "rb") as f:
+            files.append(f.read())
+        logs.append(buf.getvalue())
+    return files, logs
 
 
 class ArithmeticTest(unittest.TestCase):
@@ -801,6 +929,87 @@ class MainTest(unittest.TestCase):
         self.assertLess(len(fred.calls), len(oil.SERIES))
         self.assertTrue(all(1 <= tmo <= ai.TIMEOUT for _, tmo in fred.calls))
         self.assertIn("::warning::", log)
+
+    # ----- 동시 수신(2026-12-14) — 건당 지연을 주는 가짜 수신. 실제 시간 여유 1초 미만이나 스레드 차례에 기대지 않는다 -----
+
+    def test_parallel_fetch_gets_all_where_one_by_one_runs_out(self):
+        # 요청 하나 10초 × 16개 = 160초 > 상한 60초. 하나씩이면 목록 끝이 빠지고, 6개씩이면 세 번(30초)에 다 받는다.
+        # 시계는 가짜(GateFred)라 실제 시간에 기대지 않는다
+        n = len(oil.SERIES)
+        self.assertGreater(SLOW_REQUEST * n, oil.BUDGET)
+        self.assertLessEqual(SLOW_REQUEST * -(-n // ai.FETCH_WORKERS), oil.BUDGET / 2)
+        fred = GateFred(self.S, SLOW_REQUEST, 1, n)
+        data, errors = ai.load_many(oil.SERIES, self.work, fred_load=fred, clock=fred.clock, budget=oil.BUDGET, workers=1)
+        self.assertEqual(list(data), oil.SERIES[:6])                              # 하나씩: 60초에 여섯 개(일곱째는 남은 시간이 없다)
+        self.assertEqual(errors, {sid: "fetch" for sid in oil.SERIES[6:]})
+        self.assertEqual(len(set(fred.threads)), 1)
+        fred = GateFred(self.S, SLOW_REQUEST, ai.FETCH_WORKERS, n)
+        code, log = self.run_main(fred=fred, clock=fred.clock)
+        self.assertFalse(fred.stuck)
+        self.assertEqual(fred.now, SLOW_REQUEST * -(-n // ai.FETCH_WORKERS))      # 세 묶음 = 시계 30초
+        self.assertEqual(code, 0, log)
+        self.assertNotIn("::warning::", log)
+        self.assertTrue(all(it["ok"] and it["failed_since"] is None for it in self.saved()["items"].values()))
+        self.assertEqual(sorted(sid for sid, _ in fred.calls), sorted(oil.SERIES))    # 시리즈마다 한 번씩
+        self.assertGreater(len(set(fred.threads)), 1)                              # 여러 스레드에서
+        self.assertLessEqual(len(set(fred.threads)), ai.FETCH_WORKERS)
+
+    def test_parallel_fetch_writes_the_same_file_as_one_by_one(self):
+        # 뒤 차례 시리즈가 먼저 끝나도 결과 파일은 예전 방식(하나씩)과 바이트까지 같다 — 키 차례 · 꼴 · 실패 문구 · failed_since · 직전 값
+        day = lambda k: NOW + datetime.timedelta(days=k)
+        slow = lambda **kw: (lambda: SlowFred(self.S, later_first(oil.SERIES), **kw))
+        steps = [(0, slow()),
+                 (1, slow(fail={"GASREGW", "T5YIE"}, cache={"DEXKOUS"})),         # 일부 실패 + 캐시로 대신한 것
+                 (2, slow(fail={"GASREGW"}))]                                     # 하나는 돌아오고 하나는 이틀째 실패
+        for k, make in steps:
+            (par, seq), (log_par, log_seq) = run_both(oil, self.tmp, oil.FILE, make, day(k))
+            self.assertEqual(par, seq, k)
+            self.assertEqual(log_par, log_seq, k)
+            if k == 0:
+                first = json.loads(par)
+        js = json.loads(par)
+        self.assertEqual(list(js), list(first))
+        self.assertEqual(list(js["items"]), [s["key"] for s in oil.ITEMS])
+        it = js["items"]["products"]                                               # 이틀째 실패 — 첫 실패 날과 직전 값을 지킨다
+        self.assertEqual((it["ok"], it["stale"], it["error"], it["failed_since"]),
+                         (False, True, oil.REASONS["fetch"], day(1).date().isoformat()))
+        self.assertEqual((it["values"], it["date"], it["retrieved"]),
+                         tuple(first["items"]["products"][k] for k in ("values", "date", "retrieved")))
+        self.assertEqual(list(it), list(first["items"]["products"]))
+        self.assertTrue(js["items"]["bei"]["ok"])                                  # 돌아온 칸
+        self.assertIsNone(js["items"]["bei"]["failed_since"])
+        self.assertIn("유가·에너지 참고 products 받지 못함: 수신 실패 — 직전 값(", log_par)
+
+    def test_parallel_fetch_budget_runs_out_from_the_end_like_one_by_one(self):
+        # 시간이 모자라면 목록 끝부터 빠진다 — 요청은 SERIES 차례로 시작한다(부를 때마다 8초가 흐르는 시계: 일곱 개 받고 아홉 개가 빠진다)
+        fred = SlowFred(self.S, later_first(oil.SERIES))
+        got = oil.load_all(self.work, fred_load=fred, clock=ticking(8.0))
+        want = one_by_one(oil)(self.work, fred_load=FakeFred(self.S), clock=ticking(8.0))
+        self.assertEqual(got, want)
+        self.assertEqual((list(got[0]), list(got[1])), (oil.SERIES[:7], oil.SERIES[7:]))    # 받은 차례가 아니라 SERIES 차례
+        self.assertEqual(set(got[1].values()), {"fetch"})
+        self.assertEqual([sid for sid, _ in sorted(fred.calls, key=lambda c: oil.SERIES.index(c[0]))], oil.SERIES[:7])
+        # 그날 파일도 예전 방식과 같다: 끝쪽 시리즈를 쓰는 칸만 직전 값 + 그날부터, 나머지는 그날 값
+        run_both(oil, self.tmp, oil.FILE, lambda: FakeFred(self.S), NOW)
+        nxt = NOW + datetime.timedelta(days=1)
+        (par, seq), (log_par, log_seq) = run_both(oil, self.tmp, oil.FILE, lambda: SlowFred(self.S, later_first(oil.SERIES)),
+                                                 nxt, clock=lambda: ticking(8.0))
+        self.assertEqual(par, seq)
+        self.assertEqual(log_par, log_seq)
+        items = json.loads(par)["items"]
+        self.assertTrue(items["crude"]["ok"])
+        for key in ("bei", "supply", "dubai"):
+            self.assertEqual((items[key]["stale"], items[key]["error"], items[key]["failed_since"]),
+                             (True, oil.REASONS["fetch"], nxt.date().isoformat()), key)
+
+    def test_offline_reads_the_cache_one_by_one(self):
+        # --offline은 예전 그대로: 한 스레드에서 SERIES 차례로
+        fred = SlowFred(self.S)
+        code, log = self.run_main(fred=fred, extra=["--offline"])
+        self.assertEqual(code, 0, log)
+        self.assertEqual([sid for sid, _ in fred.calls], oil.SERIES)
+        self.assertEqual(len(set(fred.threads)), 1)
+        self.assertTrue(all(fred.offline))
 
     def test_nothing_fetched_exits_1(self):
         code, log = self.run_main(fred=FakeFred(self.S, fail=set(self.S)))

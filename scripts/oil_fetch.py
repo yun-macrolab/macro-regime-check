@@ -38,8 +38,8 @@ FRED 권장 인용을 함께 싣는다), POILDUBUSDM은 'Copyrighted: Citation R
 
 실패·이어 싣기·문구 원칙은 ai_invest_fetch와 같다: 칸마다 따로, 못 받은 칸은 직전 숫자를 '받지 못함'과 그날부터라는 날짜와
 함께(직전 값이 없으면 사유만), 받은 자료가 직전보다 이르면 받지 않는다, 문구는 이 파일에 정해 둔 것뿐(오류 원문은 싣지 않는다),
-같은 내용이면 다시 쓰지 않는다, 수신 전체 BUDGET초(응답을 읽는 동안에도 본다 — ai_invest_fetch.fetch_csv). 새로 더한 시리즈는
-SERIES 끝이라 수신 시간이 모자라면 그쪽부터 빠진다.
+같은 내용이면 다시 쓰지 않는다, 수신 전체 BUDGET초(응답을 읽는 동안에도 본다 — ai_invest_fetch.fetch_csv). 온라인이면 여섯 개씩
+동시에 받는다(ai_invest_fetch.load_many). 새로 더한 시리즈는 SERIES 끝이라 수신 시간이 모자라면 그쪽부터 빠진다.
 
 종료코드: 0 한 칸이라도 이번에 받음 / 1 하나도 못 받음(또는 파일을 쓰지 못함). 워크플로 단계는 continue-on-error, 알림 없음.
 
@@ -51,7 +51,7 @@ SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPTS)
 import fred_fetch as ff
 import render_public as rp
-import ai_invest_fetch as ai                  # 수신(fetch_csv·load_series)·쓰기·월평균 산술을 그대로 쓴다
+import ai_invest_fetch as ai                  # 수신(fetch_csv·load_series·load_many)·쓰기·월평균 산술을 그대로 쓴다
 
 SCHEMA = 1
 REPO = os.path.dirname(SCRIPTS)
@@ -60,7 +60,7 @@ DEFAULT_WORK = os.path.join(REPO, ".work")
 FILE = "oil.json"
 CACHE = "oil"                                 # <work>/oil/<ID>.csv
 
-BUDGET = 60                                   # 수신 전체(초) — 워크플로 단계 제한(2분) 안에서 끝나게
+BUDGET = 60                                   # 수신 전체(초, 요청 16회 — 요청 하나가 10초면 6개씩 세 번 = 30초) — 워크플로 단계 제한(2분) 안에서 끝나게
 PT_ND = 2
 MIN_DAYS = 10                                 # 월평균에 필요한 관측일 수
 FLAT_N = 20                                   # 기저 경로의 '그대로' 가격 = 최근 20영업일 평균
@@ -947,31 +947,9 @@ def build(results, prev, now):
 # ---------- 수신 ----------
 
 def load_all(work, offline=False, fred_load=None, clock=time.monotonic, budget=BUDGET, opener=None):
-    """{ID: 시계열}과 {ID: 실패 코드}. 온라인에서 캐시로 대신한 것은 실패('cache')(fred_load를 준 경우 — 테스트)."""
-    cache = os.path.join(work, CACHE)
-    data, errors = {}, {}
-    deadline = clock() + budget
-    for sid in SERIES:
-        left = deadline - clock()
-        if not offline and left <= 1:
-            errors[sid] = "fetch"
-            continue
-        try:
-            if fred_load:
-                series, src = fred_load(sid, cache, offline=offline, timeout=min(ai.TIMEOUT, max(1.0, left)))
-            else:
-                series, src = ai.load_series(sid, cache, offline, deadline, clock, opener)
-        except Exception:
-            errors[sid] = "fetch"
-            continue
-        if src != "net" and not offline:
-            errors[sid] = "cache"
-            continue
-        if not series:
-            errors[sid] = "format"
-            continue
-        data[sid] = series
-    return data, errors
+    """{ID: 시계열}과 {ID: 실패 코드}. 온라인에서 캐시로 대신한 것은 실패('cache')(fred_load를 준 경우 — 테스트).
+    온라인이면 ai.FETCH_WORKERS개씩 동시에 받는다(ai_invest_fetch.load_many — 요청은 SERIES 차례로 시작한다)."""
+    return ai.load_many(SERIES, os.path.join(work, CACHE), offline, fred_load, clock, budget, opener)
 
 
 def compute(data, errors, today):

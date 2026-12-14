@@ -43,7 +43,8 @@ requested)라 값과 FRED 권장 인용을 싣는다. 시리즈 제목·출처�
 이르면 받지 않는다. 직전 파일이 깨졌거나 꼴이 어긋나면 이어 실을 값이 없는 것으로 본다. 문구는 이 파일에 정해 둔 것뿐이다 —
 이어 실을 때도 숫자에서 다시 만든다(오류 원문·예외 문자열은 공개 파일에 싣지 않는다, Actions 로그에는 예외 이름만).
 같은 내용이면(생성 시각만 다르면) 파일을 다시 쓰지 않는다. 수신 전체는 BUDGET초 안에서 — 요청마다 남은 시간을 타임아웃으로
-주고, 조금씩 흘려보내는 응답에 묶이지 않게 읽는 동안에도 마감을 본다(fetch_csv). 시리즈 끝 날짜가 서로 다르면 문구에 값마다
+주고, 조금씩 흘려보내는 응답에 묶이지 않게 읽는 동안에도 마감을 본다(fetch_csv). 온라인이면 FETCH_WORKERS개씩 동시에 받는다
+(load_many — 요청은 SERIES 차례로 시작하고, 결과도 그 차례로 싣는다). 시리즈 끝 날짜가 서로 다르면 문구에 값마다
 그 날짜를 적고, 끝 날짜가 하나라도 직전보다 이르면 그 칸은 받지 않는다(ITEMS의 ends).
 
 종료코드: 0 한 칸이라도 이번에 받음 / 1 하나도 못 받음(또는 파일을 쓰지 못함). 워크플로 단계는 continue-on-error이고 알림도
@@ -51,7 +52,8 @@ requested)라 값과 FRED 권장 인용을 싣는다. 시리즈 제목·출처�
 
 사용법: python scripts/ai_invest_fetch.py [--out data] [--work .work] [--offline]
 """
-import os, sys, re, json, math, time, bisect, argparse, datetime, statistics, urllib.request
+import os, sys, re, json, math, time, bisect, argparse, datetime, statistics, threading, urllib.request
+import concurrent.futures
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPTS)
@@ -68,6 +70,8 @@ CACHE = "ai_invest"                       # <work>/ai_invest/<ID>.csv
 
 TIMEOUT = 15                              # 요청 하나(연결·한 번 읽기)
 BUDGET = 80                               # 수신 전체(초, 요청 30회) — 읽는 동안에도 본다. 워크플로 단계 제한(2분) 안에서 끝나게
+FETCH_WORKERS = 6                         # 동시에 받는 개수(regime_check.FETCH_WORKERS와 같다) — 요청 하나에 8~12초가 걸리는 날 하나씩 받으면
+                                          # 80초에 여덟 개쯤뿐이다(2026-12-11~). 요청 하나가 10초면 30개 = 6개씩 다섯 번 = 50초. 요청 하나의 전체 시간은 BUDGET만 묶는다(TIMEOUT은 연결·읽기 한 번)
 MAX_BYTES = 5_000_000                     # 응답 하나의 상한
 NUM_ND = 4                                # 문구로 가는 숫자의 소수 자리(문구에서 한 번만 반올림)
 PT_ND = 2                                 # 그래프 점의 소수 자리(그래프 글자도 소수 둘째 자리)
@@ -1250,32 +1254,62 @@ def load_series(sid, cache_dir, offline, deadline, clock=time.monotonic, opener=
     return series, "net"
 
 
-def load_all(work, offline=False, fred_load=None, clock=time.monotonic, budget=BUDGET, opener=None):
-    """{ID: 시계열} 과 {ID: 실패 코드}. 온라인에서 캐시로 대신한 것은 실패('cache')로 센다(fred_load를 준 경우 — 테스트)."""
-    cache = os.path.join(work, CACHE)
-    data, errors, start = {}, {}, clock()
-    deadline = start + budget
-    for sid in SERIES:
-        left = deadline - clock()
+def load_many(sids, cache, offline=False, fred_load=None, clock=time.monotonic, budget=BUDGET, opener=None,
+              workers=FETCH_WORKERS):
+    """{ID: 시계열}과 {ID: 실패 코드} — 둘 다 sids 차례(받은 차례가 아니다). 온라인이면 workers개씩 동시에 받는다(--offline은
+    캐시만 읽으므로 하나씩). 일꾼은 자물쇠를 쥐고 다음 ID를 꺼내면서 남은 시간을 잰다 — 그래서 요청은 sids 차례로 시작하고,
+    시간이 모자라면 목록 끝부터 빠진다(한 ID가 시간이 없어 빠지면 그 뒤 ID도 모두 빠진다). 판단(남은 시간 1초 이하면 요청하지
+    않음 · 온라인에서 캐시로 대신한 것은 'cache' · 빈 시계열은 'format')은 하나씩 받던 때와 같다. 캐시 파일과 그 임시 파일은
+    ID마다 달라 동시에 써도 겹치지 않는다. oil_fetch · macro_fetch의 load_all도 이것을 쓴다."""
+    sids = list(sids)
+    deadline = clock() + budget
+    lock, todo, got = threading.Lock(), iter(sids), {}
+
+    def one(sid, left):
+        """(시계열, None) 또는 (None, 실패 코드)."""
         if not offline and left <= 1:
-            errors[sid] = "fetch"
-            continue
+            return None, "fetch"
         try:
             if fred_load:
                 series, src = fred_load(sid, cache, offline=offline, timeout=min(TIMEOUT, max(1.0, left)))
             else:
                 series, src = load_series(sid, cache, offline, deadline, clock, opener)
         except Exception:
-            errors[sid] = "fetch"
-            continue
+            return None, "fetch"
         if src != "net" and not offline:
-            errors[sid] = "cache"
-            continue
+            return None, "cache"
         if not series:
-            errors[sid] = "format"
-            continue
-        data[sid] = series
+            return None, "format"
+        return series, None
+
+    def worker():
+        while True:
+            with lock:                              # 꺼내기와 시계 읽기를 한 번에 — 시작 차례 = sids 차례
+                sid = next(todo, None)
+                if sid is None:
+                    return
+                left = deadline - clock()
+            r = one(sid, left)
+            with lock:
+                got[sid] = r
+
+    n = 1 if offline else max(1, min(workers, len(sids)))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=n) as pool:
+        for f in [pool.submit(worker) for _ in range(n)]:
+            f.result()                              # 일꾼 안의 뜻밖의 오류(시계 등)는 예전처럼 그대로 올린다
+    data, errors = {}, {}
+    for sid in sids:
+        series, code = got[sid]
+        if code:
+            errors[sid] = code
+        else:
+            data[sid] = series
     return data, errors
+
+
+def load_all(work, offline=False, fred_load=None, clock=time.monotonic, budget=BUDGET, opener=None):
+    """{ID: 시계열} 과 {ID: 실패 코드}. 온라인에서 캐시로 대신한 것은 실패('cache')로 센다(fred_load를 준 경우 — 테스트)."""
+    return load_many(SERIES, os.path.join(work, CACHE), offline, fred_load, clock, budget, opener)
 
 
 def compute(data, errors, today):

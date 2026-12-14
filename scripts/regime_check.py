@@ -28,7 +28,7 @@ SCHEMA = 2
 DEFAULT_WORK = os.path.join(os.path.dirname(SCRIPTS), ".work")
 MAX_MISSING = 2                              # 미수신+캐시 대체가 이보다 많으면 그날 결과를 기록하지 않는다(직전 결과 유지)
 FETCH_WORKERS = 6                            # 동시에 받는 개수 — 2026-12-14 실측: 요청 하나에 8~12초가 걸린 날 23개가 40초에 끝났다(하나씩이면 60초에 6개)
-BUDGET_SEC = 90                              # 23개 수신 전체 시간 상한 — 6개씩 네 번 × 요청 상한 15초 = 60초에 여유 30초, 단계 제한(3분)의 절반
+BUDGET_SEC = 90                              # 23개 수신 전체 시간 상한 — 요청 하나가 10초면 6개씩 네 번 = 40초, 단계 제한(3분)의 절반
 SINCE_1990 = datetime.date(1990, 1, 1)
 CI_BREAK = datetime.date(2025, 1, 1)         # BUSLOANS 분류 변경: 이 날 이후 기준치만 YoY 유효
 
