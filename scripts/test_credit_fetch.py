@@ -9,7 +9,7 @@
 네트워크 불필요 — FRED는 가짜 loader, 연준 이사회·뉴욕 연은은 가짜 opener(지어낸 CSV·zipfile로 지은 xlsx), SEC는 가짜 응답.
 이 모듈이 도는 동안 urllib.request.urlopen은 막아 둔다(실수로 나가는 요청은 실패). 숫자는 모두 지어낸 것이다.
 """
-import os, sys, io, re, json, math, shutil, zipfile, datetime, tempfile, unittest, contextlib
+import os, sys, io, re, json, math, time, shutil, zipfile, datetime, tempfile, threading, unittest, contextlib
 from unittest import mock
 from xml.sax.saxutils import escape, quoteattr
 
@@ -23,6 +23,7 @@ import render_public as rp
 import test_sec_fetch as tsf
 import test_ai_invest_fetch as tai
 from test_render_public import FORBIDDEN_TEXT
+from test_oil_fetch import SLOW_REQUEST, GateFred, SlowFred, later_first, ticking
 
 REPO = os.path.dirname(SCRIPTS)
 D = datetime.date
@@ -759,7 +760,7 @@ class MainTest(_MainBase):
         fred = FakeFred(self.S)
         code, log = self.run_main(fred=fred, clock=clock)
         self.assertLess(len(fred.calls), len(cf.SERIES))
-        self.assertTrue(all(1 <= tmo <= cf.REQ_TIMEOUT for _, tmo in fred.calls))
+        self.assertTrue(all(1 <= tmo <= ai.TIMEOUT for _, tmo in fred.calls))
         self.assertEqual(self.web.calls, [])                                      # 예산이 다 떨어져 FRED 밖은 부르지 않았다
         self.assertIn("::warning::", log)
 
@@ -1167,15 +1168,21 @@ class ExtFetchTest(unittest.TestCase):
             data, errors = cf.load_all(self.tmp, opener=web)
         self.assertEqual(errors, {})
         fred_url = lambda sids: [ff.FRED_CSV.format(sid=sid) for sid in sids]
-        self.assertEqual([u for u, _, _ in web.calls],                            # FRED 8 → EBP → CMDI → 회사채 Z.1 5
-                         fred_url(cf.SERIES[:8]) + [cf.EBP_URL, cf.CMDI_URL] + fred_url(cf.BOND.values()))
+        urls = [u for u, _, _ in web.calls]                                       # FRED 8 → EBP → CMDI → 회사채 Z.1 5
+        self.assertEqual(sorted(urls[:8]), sorted(fred_url(cf.SERIES[:8])))       # (FRED 묶음 안에서는 동시에 — 적힌 차례는 정해지지 않는다)
+        self.assertEqual(urls[8:10], [cf.EBP_URL, cf.CMDI_URL])
+        self.assertEqual(sorted(urls[10:]), sorted(fred_url(cf.BOND.values())))
+        self.assertEqual(list(data), cf.FETCH)                                    # 결과는 FETCH 차례
         for url, ua, tmo in web.calls:
-            self.assertLessEqual(tmo, cf.REQ_TIMEOUT)
             if "stlouisfed" in url:
+                self.assertLessEqual(tmo, ai.TIMEOUT)                             # FRED: 연결·읽기 한 번(요청 전체는 남은 예산이 묶는다)
                 self.assertIsNone(ua)                                             # FRED는 기본 머리글 그대로
             else:
+                self.assertLessEqual(tmo, cf.REQ_TIMEOUT)
                 self.assertEqual(ua, cf.UA)
                 self.assertNotIn("@", ua)
+        for sid in cf.SERIES:                                                     # FRED 원문 캐시도 시리즈마다 따로
+            self.assertTrue(os.path.exists(ff.cache_path(os.path.join(self.tmp, cf.CACHE), sid)), sid)
         self.assertEqual(data[cf.EBP]["ebp"][-1], (EBP_LAST, 0.1234))
         for name in ("ebp_csv.csv", "Market_CMDI.xlsx"):                         # 캐시는 작업 폴더에(사이트 폴더 밖)
             self.assertTrue(os.path.exists(os.path.join(self.tmp, cf.CACHE, name)))
@@ -1234,34 +1241,48 @@ class ExtFetchTest(unittest.TestCase):
         self.assertEqual(cf.REASONS["fetch"], "수신 실패")
         self.assertFalse(os.path.exists(os.path.join(self.tmp, cf.CACHE, "ebp_csv.csv")))   # 캐시에도 쓰지 않는다
 
-    def test_each_request_gets_at_most_ten_seconds_of_the_budget(self):
+    def test_each_request_outside_fred_gets_at_most_ten_seconds_and_the_bond_lines_go_first(self):
+        # 2026-12-15까지는 FRED 요청마다 시계를 4초씩 미는 가짜로 보았다(FRED 8 × 4 = 32초 → EBP · CMDI 9초씩 → 회사채 남은 10 · 6 ·
+        # 2초). FRED를 묶음 안에서 동시에 시작하면 그 가짜는 스레드 차례에 기대므로, 시계는 FRED 밖 응답만 9초씩 민다(부른
+        # 스레드에서 하나씩이라 차례가 정해져 있다). FRED도 진짜 길(load_series — 가짜 opener)로 받는다
         t = [0.0]
+        fred_url = lambda sids: [ff.FRED_CSV.format(sid=sid) for sid in sids]
+        answers = {u: self.fred_csv() for u in fred_url(cf.SERIES)}
+        answers.update({cf.EBP_URL: ebp_csv(), cf.CMDI_URL: cmdi_xlsx()})
+        bonds = list(cf.BOND.values())
 
-        def clock():
-            return t[0]
-
-        class Slow(FakeWeb):                                                      # 응답마다 시계를 9초 돌린다
+        class Slow(FakeWeb):                                                      # FRED 밖 응답마다 시계를 9초 돌린다
             def __call__(self, req, timeout=None):
-                t[0] += 9.0
+                if not isinstance(req, str):
+                    t[0] += 9.0
                 return super().__call__(req, timeout)
-        web = Slow()
-        fred = FakeFred(world())
-        with contextlib.redirect_stdout(io.StringIO()):
-            data, errors = cf.load_all(self.tmp, fred_load=lambda *a, **k: (t.__setitem__(0, t[0] + 4.0), fred(*a, **k))[1],
-                                       clock=clock, opener=web, budget=60)
-        # FRED 8 × 4초 = 32 → EBP·CMDI 9초씩(50) → 회사채 Z.1: 남은 10 · 6 · 2초, 그다음은 남은 시간 없음
-        self.assertEqual([tmo for _, tmo in fred.calls], [10] * 8 + [10, 6.0, 2.0])
-        self.assertEqual([(u, tmo) for u, _, tmo in web.calls], [(cf.EBP_URL, 10), (cf.CMDI_URL, 10)])
-        self.assertEqual(errors, {cf.BOND["life"]: "fetch", cf.BOND["pension"]: "fetch"})   # 새 회사채 줄부터 빠진다(검토 S1)
+
+        def run(budget):
+            t[0] = 0.0
+            web = Slow(answers)
+            with contextlib.redirect_stdout(io.StringIO()):
+                data, errors = cf.load_all(self.tmp, clock=lambda: t[0], opener=web, budget=budget)
+            calls = [(u, tmo) for u, _, tmo in web.calls]
+            self.assertEqual(sorted(calls[:8]), sorted((u, min(ai.TIMEOUT, budget)) for u in fred_url(cf.SERIES[:8])))
+            return data, errors, calls[8:]
+        # 예산 40초: FRED 8(0초) → EBP · CMDI 9초씩(18초) → 회사채 다섯은 남은 22초에서 — 다 받는다
+        data, errors, rest = run(40)
+        self.assertEqual(rest[:2], [(cf.EBP_URL, 10), (cf.CMDI_URL, 10)])
+        self.assertEqual(sorted(rest[2:]), sorted((u, ai.TIMEOUT) for u in fred_url(bonds)))
+        self.assertEqual((list(data), errors), (cf.FETCH, {}))
+        # 예산 19초: EBP · CMDI가 10초씩 받고 나면 남은 1초 — 새 회사채 줄부터 빠진다(검토 S1), 요청하지도 않는다
+        data, errors, rest = run(19)
+        self.assertEqual(rest, [(cf.EBP_URL, 10), (cf.CMDI_URL, 10)])
+        self.assertEqual(errors, {sid: "fetch" for sid in bonds})
+        self.assertEqual(list(errors), bonds)
         self.assertIn(cf.EBP, data)
         self.assertIn(cf.CMDI, data)                                              # 기존 신용 스트레스 두 칸은 그대로 받는다
-        t[0] = 0.0                                                                # 예산이 더 모자라면 — 받는 중에 전체 마감을 넘음
-        web, fred = Slow(), FakeFred(world())
-        with contextlib.redirect_stdout(io.StringIO()):
-            data, errors = cf.load_all(self.tmp, fred_load=lambda *a, **k: (t.__setitem__(0, t[0] + 4.0), fred(*a, **k))[1],
-                                       clock=clock, opener=web, budget=44)
-        self.assertEqual([(u, tmo) for u, _, tmo in web.calls], [(cf.EBP_URL, 10), (cf.CMDI_URL, 3.0)])   # 12초 중 10 · 남은 3
-        self.assertEqual(errors, {cf.CMDI: "fetch", **{sid: "fetch" for sid in cf.BOND.values()}})
+        self.assertEqual(list(data), cf.FETCH[:10])
+        # 예산이 더 모자라면(12초) — CMDI는 남은 3초만 받고, 받는 중에 전체 마감을 넘는다
+        data, errors, rest = run(12)
+        self.assertEqual(rest, [(cf.EBP_URL, 10), (cf.CMDI_URL, 3.0)])            # 12초 중 10 · 남은 3
+        self.assertEqual(errors, {cf.CMDI: "fetch", **{sid: "fetch" for sid in bonds}})
+        self.assertEqual(list(errors), [cf.CMDI, *bonds])
         self.assertIn(cf.EBP, data)
 
     def test_offline_reads_the_cache_and_does_not_call_out(self):
@@ -1273,6 +1294,184 @@ class ExtFetchTest(unittest.TestCase):
         self.assertEqual(web2.calls, [])
         self.assertEqual(errors, {})
         self.assertEqual(data[cf.CMDI]["market"][-1], (CMDI_END, 0.3456))
+
+
+def one_by_one(work, offline=False, fred_load=None, clock=time.monotonic, budget=cf.BUDGET, opener=None):
+    """2026-12-15 이전의 credit_fetch.load_all(15번을 하나씩 차례로, 요청마다 min(REQ_TIMEOUT, 남은 예산)) 그대로 —
+    동시 수신 결과의 꼴 · 차례 · 문구를 이것과 견준다."""
+    cache = os.path.join(work, cf.CACHE)
+    data, errors = {}, {}
+    deadline = clock() + budget
+    for sid in cf.FETCH:
+        left = deadline - clock()
+        if not offline and left <= 1:
+            errors[sid] = "fetch"
+            continue
+        one = min(deadline, clock() + cf.REQ_TIMEOUT)
+        try:
+            if sid in cf.EXT:
+                series, src = cf.load_ext(sid, cache, offline, one, clock, opener)
+            elif fred_load:
+                series, src = fred_load(sid, cache, offline=offline, timeout=min(cf.REQ_TIMEOUT, max(1.0, left)))
+            else:
+                series, src = ai.load_series(sid, cache, offline, one, clock, opener)
+        except cf.LayoutError:
+            errors[sid] = "layout"
+            continue
+        except Exception:
+            errors[sid] = "fetch"
+            continue
+        if src != "net" and not offline:
+            errors[sid] = "cache"
+            continue
+        if not series:
+            errors[sid] = "format"
+            continue
+        data[sid] = series
+    return data, errors
+
+
+FRED_FIRST = cf.FETCH[:cf.FETCH.index(cf.EBP)]                                    # FRED 8 — 그 뒤 EBP · CMDI, 그 뒤 회사채 Z.1 5
+BONDS = list(cf.BOND.values())
+
+
+class GroupGate(GateFred):
+    """GateFred(가상 시계 — 요청이 한 묶음 모이면 step초를 올리고 함께 끝낸다)를 FRED 두 묶음(8 · 회사채 5)에 맞춘 것:
+    회사채 묶음은 앞 묶음이 끝난 뒤 남은 다섯으로 문을 연다."""
+    def __init__(self, data, step, workers):
+        super().__init__(data, step, workers, len(FRED_FIRST))
+
+    def __call__(self, sid, cache_dir, offline=False, timeout=None):
+        with self.cv:
+            self.n = len(FRED_FIRST) + (len(BONDS) if sid in BONDS else 0)
+        return super().__call__(sid, cache_dir, offline, timeout)
+
+
+class GateWeb(FakeWeb):
+    """FakeWeb + 응답마다 GroupGate의 가상 시계를 cost초 올린다. seen = 부른 때의 (스레드, 그때까지의 FRED 요청 수)."""
+    def __init__(self, fred, cost):
+        super().__init__()
+        self.fred, self.cost, self.seen = fred, cost, []
+
+    def __call__(self, req, timeout=None):
+        with self.fred.cv:
+            self.fred.now += self.cost
+            self.seen.append((threading.get_ident(), len(self.fred.calls)))
+        return super().__call__(req, timeout)
+
+
+class ParallelFetchTest(_MainBase):
+    """동시 수신(2026-12-15) — FRED 두 묶음은 묶음 안에서 동시에, 묶음과 FRED 밖 두 요청의 차례 · 예산은 그대로.
+    도구는 test_oil_fetch. 실제 시간 여유 1초 미만이나 스레드 차례에 기대지 않는다."""
+    KEYS = [s["key"] for s in cf.ITEMS]
+
+    def run_both(self, make_fred, make_web, now, clock=None):
+        """같은 가짜 수신으로 지금 방식(<tmp>/par)과 예전 방식(<tmp>/seq)의 main을 돌린다 → (두 결과 파일의 바이트, 두 로그)."""
+        files, logs = [], []
+        for kind in ("par", "seq"):
+            out = os.path.join(self.tmp, kind, "data")
+            buf = io.StringIO()
+            kw = {"clock": clock()} if clock else {}
+            args = ["--out", out, "--work", os.path.join(self.tmp, kind, ".work")]
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                if kind == "seq":
+                    with mock.patch.object(cf, "load_all", one_by_one):
+                        cf.main(args, fred_load=make_fred(), now=now, opener=make_web(), **kw)
+                else:
+                    cf.main(args, fred_load=make_fred(), now=now, opener=make_web(), **kw)
+            with open(os.path.join(out, cf.FILE), "rb") as f:
+                files.append(f.read())
+            logs.append(buf.getvalue())
+        return files, logs
+
+    def test_parallel_fetch_gets_all_where_one_by_one_runs_out(self):
+        # FRED 요청 하나 10초 × 13개 = 130초 > 상한 60초. 하나씩이면 FRED 여섯 개에서 예산이 끝나 EBP · CMDI · 회사채는
+        # 요청도 못 한다(2026-12-15 아침 stage · ebp · cmdi · drawdown · bond_flow 칸이 그랬다). 지금은 FRED 8(6개씩 두 번 =
+        # 20초) → EBP · CMDI(3초씩) → 회사채 5(한 번 = 10초) = 36초. 시계는 가짜(GroupGate)라 실제 시간에 기대지 않는다
+        self.assertEqual((len(FRED_FIRST), len(BONDS), len(cf.FETCH)), (8, 5, 15))
+        self.assertGreater(SLOW_REQUEST * len(cf.SERIES), cf.BUDGET)
+        fred = GroupGate(self.S, SLOW_REQUEST, 1)
+        web = GateWeb(fred, 3.0)
+        data, errors = one_by_one(self.tmp, fred_load=fred, clock=fred.clock, opener=web)
+        self.assertEqual(list(data), cf.FETCH[:6])                                 # 하나씩: 60초에 FRED 여섯 개
+        self.assertEqual(errors, {sid: "fetch" for sid in cf.FETCH[6:]})
+        self.assertEqual(web.calls, [])
+        fred = GroupGate(self.S, SLOW_REQUEST, ai.FETCH_WORKERS)
+        web = GateWeb(fred, 3.0)
+        code, log = self.run_main(fred=fred, clock=fred.clock, web=web)
+        self.assertEqual(code, 0, log)
+        self.assertFalse(fred.stuck)
+        self.assertEqual(fred.now, SLOW_REQUEST * 2 + 3.0 * 2 + SLOW_REQUEST)      # 20 + 6 + 10 = 36초
+        self.assertLessEqual(fred.now, cf.BUDGET - SLOW_REQUEST)                   # 가상 시계로 10초 넘는 여유
+        items = self.saved()["items"]
+        for key in self.KEYS:
+            self.assertEqual((items[key]["ok"], items[key]["failed_since"]), (True, None), key)
+            self.assertNotIn(f"신용 긴축 참고 {key} 받지 못함", log)
+        self.assertEqual(sorted(sid for sid, _ in fred.calls), sorted(cf.SERIES))  # 시리즈마다 한 번씩
+        self.assertGreater(len(set(fred.threads)), 1)                              # 여러 스레드에서
+        me = threading.get_ident()
+        self.assertNotIn(me, fred.threads)
+        # FRED 밖 두 요청: FRED 8이 다 끝난 뒤 · 회사채보다 먼저 · 부른 스레드에서 · EBP → CMDI 차례로 · 요청마다 REQ_TIMEOUT
+        self.assertEqual([(u, ua, tmo) for u, ua, tmo in web.calls],
+                         [(cf.EBP_URL, cf.UA, cf.REQ_TIMEOUT), (cf.CMDI_URL, cf.UA, cf.REQ_TIMEOUT)])
+        self.assertEqual(web.seen, [(me, len(FRED_FIRST))] * 2)
+        self.assertEqual({sid for sid, _ in fred.calls[:len(FRED_FIRST)]}, set(FRED_FIRST))
+        self.assertEqual({sid for sid, _ in fred.calls[len(FRED_FIRST):]}, set(BONDS))
+
+    def test_parallel_fetch_writes_the_same_file_as_one_by_one(self):
+        # 뒤 차례 시리즈가 먼저 끝나도 결과 파일은 예전 방식(하나씩)과 바이트까지 같다 — 키 차례 · 꼴 · 실패 문구 · failed_since · 직전 값
+        day = lambda k: NOW + datetime.timedelta(days=k)
+        slow = lambda **kw: (lambda: SlowFred(self.S, later_first(cf.SERIES), **kw))
+        down = lambda: FakeWeb({cf.EBP_URL: OSError("원문 사유 https://bad.invalid/xyz-77"), cf.CMDI_URL: cmdi_xlsx()})
+        steps = [(0, slow(), FakeWeb),
+                 (1, slow(fail={"NFCICREDIT", BONDS[3]}, cache={"NASDAQ100"}), down),      # 일부 실패 + 캐시로 대신한 것 + EBP 실패
+                 (2, slow(fail={"NFCICREDIT"}), FakeWeb)]                                  # 셋은 돌아오고 하나는 이틀째 실패
+        for k, make, web in steps:
+            (par, seq), (log_par, log_seq) = self.run_both(make, web, day(k))
+            self.assertEqual(par, seq, k)
+            self.assertEqual(log_par, log_seq, k)
+            if k == 0:
+                first = json.loads(par)
+                self.assertTrue(all(first["items"][key]["ok"] for key in self.KEYS))
+            if k == 1:
+                one = json.loads(par)["items"]
+                self.assertEqual(one["drawdown"]["error"], cf.REASONS["cache"])
+                for key in ("ebp", "bond_flow"):
+                    self.assertEqual((one[key]["stale"], one[key]["error"], one[key]["failed_since"]),
+                                     (True, cf.REASONS["fetch"], day(1).date().isoformat()), key)
+        js = json.loads(par)
+        self.assertEqual(list(js), list(first))
+        self.assertEqual(list(js["items"]), list(first["items"]))
+        it = js["items"]["stage"]                                                  # 이틀째 실패 — 첫 실패 날과 직전 값을 지킨다
+        self.assertEqual((it["ok"], it["stale"], it["error"], it["failed_since"]),
+                         (False, True, cf.REASONS["fetch"], day(1).date().isoformat()))
+        self.assertEqual((it["values"], it["date"], it["retrieved"]),
+                         tuple(first["items"]["stage"][k] for k in ("values", "date", "retrieved")))
+        self.assertEqual(list(it), list(first["items"]["stage"]))
+        for key in ("ebp", "drawdown", "bond_flow"):                               # 돌아온 칸
+            self.assertEqual((js["items"][key]["ok"], js["items"][key]["failed_since"]), (True, None), key)
+        self.assertIn("신용 긴축 참고 stage 받지 못함: 수신 실패 — 직전 값(", log_par)
+
+    def test_budget_runs_out_from_the_end_of_each_group_and_the_later_groups_are_not_asked(self):
+        # 요청은 FETCH 차례로 시작한다: 시계를 읽을 때마다 8초가 흐르면 FRED 앞 여섯 개만 받고, 그 묶음의 끝 둘 · EBP · CMDI ·
+        # 회사채는 요청하지 않는다(뒤 차례 시리즈가 먼저 끝나도 결과는 FETCH 차례)
+        fred, web = SlowFred(self.S, later_first(cf.SERIES)), FakeWeb()
+        data, errors = cf.load_all(self.tmp, fred_load=fred, clock=ticking(8.0), opener=web)
+        self.assertEqual((list(data), list(errors)), (cf.FETCH[:6], cf.FETCH[6:]))
+        self.assertEqual(set(errors.values()), {"fetch"})
+        self.assertEqual(sorted(sid for sid, _ in fred.calls), sorted(cf.FETCH[:6]))
+        self.assertEqual(web.calls, [])
+
+    def test_offline_reads_the_cache_in_the_old_order(self):
+        # --offline은 예전 그대로: 동시에 받지 않고 FETCH 차례로(FRED 8 → EBP · CMDI 캐시 → 회사채 5), 요청은 없다
+        self.run_main()                                                            # EBP · CMDI 캐시를 먼저 둔다
+        fred, web = SlowFred(self.S, later_first(cf.SERIES)), FakeWeb({})
+        code, log = self.run_main(fred=fred, web=web, args=("--offline",))
+        self.assertEqual(code, 0, log)
+        self.assertEqual([sid for sid, _ in fred.calls], FRED_FIRST + BONDS)
+        self.assertTrue(all(fred.offline))
+        self.assertEqual(web.calls, [])
+        self.assertTrue(all(self.saved()["items"][key]["ok"] for key in self.KEYS))
 
 
 class ExtMainTest(_MainBase):

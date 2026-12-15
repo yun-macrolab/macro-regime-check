@@ -129,7 +129,8 @@ GDP와 견준다(비공개는 메일로 실은 주의 GDP와 — 같은 뜻, 같
   (사이트는 FRED·GitHub에만 링크를 건다).
 
 수신: FRED CSV 14개(기본 머리글 그대로 — 머리글을 더하면 FRED가 응답을 멈춘다, ai_invest_fetch.load_series), 요청마다 min(15초, 남은 예산),
-수신 전체 BUDGET초(응답을 읽는 동안에도 본다). 그 뒤 뉴욕 연은 2번 — 국채 운영 결과(OPS_URL?startDate=…&endDate=… — RMP 시작 달
+수신 전체 BUDGET초(응답을 읽는 동안에도 본다). 온라인이면 여섯 개씩 동시에 받는다(ai_invest_fetch.load_many — 요청은 SERIES 차례로
+시작한다). 그 뒤 뉴욕 연은 2번(예전처럼 하나씩) — 국채 운영 결과(OPS_URL?startDate=…&endDate=… — RMP 시작 달
 1일(OPS_FROM) ~ 오늘, 응답 OPS_MAX바이트 상한)와 공식 계획 페이지(PLAN_URL) — 둘 다 credit_fetch.fetch_bytes로(이 프로젝트를 밝히는
 User-Agent·이메일 없음, https·같은 호스트만, 다른 곳으로 넘겨지면 받지 않음), FRED와 따로 두 요청을 합쳐 OPS_BUDGET초(요청 하나엔
 min(10초, 남은 예산) — 운영 결과가 늦으면 계획 페이지는 남은 시간만). 받으면 원문을 <work>/fedbs/tsy_ops.json·tsy_plan.html에
@@ -155,7 +156,7 @@ SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPTS)
 import regime_rules as rr                     # 규칙 하한(TH['reserves_gdp_low'])만 읽는다 — 공유 파일, 고치지 않는다
 import render_public as rp                    # FRED 주소·SOFR 고지·뉴욕 연은 출처 형식
-import ai_invest_fetch as ai                  # 수신(load_series)·쓰기·꼴 검사를 그대로 쓴다
+import ai_invest_fetch as ai                  # 수신(load_series·load_many)·쓰기·꼴 검사를 그대로 쓴다
 import liquidity_fetch as liq                 # 지준/GDP 식(reserves_gdp)·13주 창 상수(WEEKS13·NEAR_DAYS)
 import credit_fetch as cf                     # 뉴욕 연은 요청 한 건(fetch_bytes — 이 프로젝트를 밝히는 UA, 호스트·옮김 검사)
 
@@ -166,7 +167,7 @@ DEFAULT_WORK = os.path.join(REPO, ".work")
 FILE = "fedbs.json"
 CACHE = "fedbs"                               # <work>/fedbs/<ID>.csv
 
-BUDGET = 60                                   # 수신 전체(초) — 워크플로 단계 제한(2분) 안에서 끝나게
+BUDGET = 60                                   # FRED 수신 전체(초, 요청 14회 — 요청 하나가 10초면 6개씩 세 번 = 30초) — 워크플로 단계 제한(2분) 안에서 끝나게
 WIN4, WIN13 = 28, liq.WEEKS13                 # 4주·13주(91일) — 창 규칙은 지준·재정 카드와 같다
 NEAR_DAYS = liq.NEAR_DAYS
 MM_DAYS = 5                                   # 단기자금 최근 5영업일(시리즈마다 마지막 관측 다섯)
@@ -1793,31 +1794,9 @@ def build(results, prev, now):
 # ---------- 수신 ----------
 
 def load_all(work, offline=False, fred_load=None, clock=time.monotonic, budget=BUDGET, opener=None):
-    """{ID: 시계열}과 {ID: 실패 코드}. 온라인에서 캐시로 대신한 것은 실패('cache')."""
-    cache = os.path.join(work, CACHE)
-    data, errors = {}, {}
-    deadline = clock() + budget
-    for sid in SERIES:
-        left = deadline - clock()
-        if not offline and left <= 1:
-            errors[sid] = "fetch"
-            continue
-        try:
-            if fred_load:
-                series, src = fred_load(sid, cache, offline=offline, timeout=min(ai.TIMEOUT, max(1.0, left)))
-            else:
-                series, src = ai.load_series(sid, cache, offline, deadline, clock, opener)
-        except Exception:
-            errors[sid] = "fetch"
-            continue
-        if src != "net" and not offline:
-            errors[sid] = "cache"
-            continue
-        if not series:
-            errors[sid] = "format"
-            continue
-        data[sid] = series
-    return data, errors
+    """{ID: 시계열}과 {ID: 실패 코드}. 온라인에서 캐시로 대신한 것은 실패('cache').
+    온라인이면 ai.FETCH_WORKERS개씩 동시에 받는다(ai_invest_fetch.load_many — 요청은 SERIES 차례로 시작한다)."""
+    return ai.load_many(SERIES, os.path.join(work, CACHE), offline, fred_load, clock, budget, opener)
 
 
 def compute(data, errors, today, now=None, ops=None, plan=None):

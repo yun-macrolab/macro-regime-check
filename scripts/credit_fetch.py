@@ -52,18 +52,21 @@ NFCICREDIT은 'Copyrighted: Citation Required'(시카고 연은 — FRED 권장 
 FRED 밖(EXT): EBP는 연준 이사회 웹사이트 자료(따로 표시가 없으면 공공 영역 — 이사회 인장은 쓰지 않는다, 논문 인용과 출처 줄),
 CMDI는 newyorkfed.org 이용약관(기본 출처 표시 · 계산값 표시 · 관계없음 고지 · 논문 인용 — tp_fetch의 ACM과 같은 틀).
 요청 머리글: FRED는 기본 그대로(커스텀 User-Agent를 붙이면 FRED가 응답을 멈춘다 — fred_fetch 참고), 연준 이사회·뉴욕 연은에만
-이 프로젝트를 밝히는 User-Agent(UA — 연락처·이메일 없음). 요청마다 min(REQ_TIMEOUT, 남은 예산)초, 다른 호스트로 넘겨지면 받지 않는다.
+이 프로젝트를 밝히는 User-Agent(UA — 연락처·이메일 없음). FRED 밖 요청마다 min(REQ_TIMEOUT, 남은 예산)초, 다른 호스트로 넘겨지면 받지
+않는다. FRED 요청은 온라인이면 여섯 개씩 동시에 받고(ai_invest_fetch.load_many — 2026-12-15), 요청 하나의 전체 시간은 남은 예산만
+묶는다(연결·읽기 한 번은 ai_invest_fetch.TIMEOUT초).
 
 실패·이어 싣기·문구 원칙은 oil_fetch와 같다: 칸마다 따로(칸의 시리즈 가운데 하나라도 이번에 받지 못하면 직전 숫자를 '받지 못함'과
 그날부터라는 날짜와 함께), 받은 자료가 직전보다 이르면 받지 않는다, 문구는 이 파일에 정해 둔 것뿐, 같은 내용이면 다시 쓰지
-않는다, 수신 전체 BUDGET초(요청 15번 — FRED 8 → EBP → CMDI → 회사채 Z.1 5: 예산이 모자라면 회사채 줄부터 빠진다).
+않는다, 수신 전체 BUDGET초(요청 15번 — FRED 8 → EBP → CMDI → 회사채 Z.1 5: 예산이 모자라면 회사채 줄부터 빠진다. FRED 두 묶음은
+묶음 안에서 동시에 받고, 묶음과 FRED 밖 두 요청의 차례는 그대로다 — load_all).
 
 종료코드: 0 한 칸이라도 이번에 받음 / 1 하나도 못 받음(또는 파일을 쓰지 못함). 워크플로 단계는 continue-on-error, 알림 없음.
 
 사용법: python scripts/credit_fetch.py [--out data] [--work .work] [--offline]   (sec_fetch.py 다음에)
   --offline: 요청하지 않고 <work>/credit/의 캐시(FRED CSV·ebp_csv.csv·Market_CMDI.xlsx)만 읽는다
 """
-import os, re, io, sys, csv, json, math, time, zlib, zipfile, argparse, datetime, posixpath
+import os, re, io, sys, csv, json, math, time, zlib, zipfile, argparse, datetime, itertools, posixpath
 import urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 from collections import deque
@@ -83,8 +86,8 @@ DEFAULT_OUT = os.path.join(REPO, "data")
 DEFAULT_WORK = os.path.join(REPO, ".work")
 FILE = "credit.json"
 CACHE = "credit"                              # <work>/credit/<ID>.csv · ebp_csv.csv · Market_CMDI.xlsx
-BUDGET = 60                                   # 수신 전체(초) — 워크플로 단계 제한(2분) 안에서
-REQ_TIMEOUT = 10                              # 요청 하나엔 min(이것, 남은 예산) — FRED·연준 이사회·뉴욕 연은 모두
+BUDGET = 60                                   # 수신 전체(초) — 워크플로 단계 제한(2분) 안에서. FRED 요청 하나가 10초면 8개 = 6개씩 두 번 20초 + FRED 밖 둘 + 회사채 5개 한 번 10초
+REQ_TIMEOUT = 10                              # FRED 밖 요청 하나엔 min(이것, 남은 예산) — 연준 이사회·뉴욕 연은(liquidity_fetch·fedbs_fetch의 fetch_bytes도). FRED는 ai.load_many(2026-12-15)
 MAX_BYTES = 5_000_000                         # FRED 밖 응답 하나의 상한
 XLSX_MAX_MEMBER = 20_000_000                  # 통합 문서 안 XML 하나를 풀었을 때의 상한
 # 연준 이사회·뉴욕 연은 요청에만 다는 머리글 — 이 프로젝트를 밝히고 연락처(이메일)는 싣지 않는다. FRED에는 달지 않는다
@@ -1224,37 +1227,43 @@ def load_ext(sid, cache_dir, offline, deadline, clock=time.monotonic, opener=Non
 
 
 def load_all(work, offline=False, fred_load=None, clock=time.monotonic, budget=BUDGET, opener=None):
-    """{ID: 자료}와 {ID: 실패 코드}. 요청마다 min(REQ_TIMEOUT, 남은 예산). 온라인에서 캐시로 대신한 것은 실패('cache').
-    FRED 밖(EBP·CMDI)은 opener로 받는다(fred_load는 FRED만 — 테스트)."""
+    """{ID: 자료}와 {ID: 실패 코드} — 둘 다 FETCH 차례(받은 차례가 아니다). 온라인에서 캐시로 대신한 것은 실패('cache').
+    FETCH를 차례대로 세 묶음으로 받는다 — FRED 8개(온라인이면 ai.FETCH_WORKERS개씩 동시에: ai_invest_fetch.load_many) → FRED 밖
+    EBP · CMDI(예전처럼 하나씩, 요청마다 min(REQ_TIMEOUT, 남은 예산), opener로) → 회사채 Z.1 FRED 5개(동시에). 세 묶음이 한 마감
+    (BUDGET)을 함께 쓰고 앞 묶음이 끝나야 다음 묶음을 시작한다 — 그래서 예산이 모자라면 회사채 줄부터 빠진다. FRED 요청 하나의
+    전체 시간은 남은 예산만 묶는다(연결·읽기 한 번은 ai.TIMEOUT초 — REQ_TIMEOUT초로 요청 하나를 통째로 묶던 때에는 응답이
+    8~12초 걸리는 날 받지 못했다). fred_load는 FRED만(테스트)."""
     cache = os.path.join(work, CACHE)
     data, errors = {}, {}
     deadline = clock() + budget
-    for sid in FETCH:
-        left = deadline - clock()
-        if not offline and left <= 1:
-            errors[sid] = "fetch"
+    for outside, group in itertools.groupby(FETCH, key=EXT.__contains__):
+        group = list(group)
+        if not outside:                                     # FRED 묶음 — 남은 예산을 넘겨 같은 마감을 쓴다
+            got, codes = ai.load_many(group, cache, offline, fred_load, clock, deadline - clock(), opener)
+            data.update(got)
+            errors.update(codes)
             continue
-        one = min(deadline, clock() + REQ_TIMEOUT)          # 이 요청의 마감
-        try:
-            if sid in EXT:
+        for sid in group:
+            left = deadline - clock()
+            if not offline and left <= 1:
+                errors[sid] = "fetch"
+                continue
+            one = min(deadline, clock() + REQ_TIMEOUT)      # 이 요청의 마감
+            try:
                 series, src = load_ext(sid, cache, offline, one, clock, opener)
-            elif fred_load:
-                series, src = fred_load(sid, cache, offline=offline, timeout=min(REQ_TIMEOUT, max(1.0, left)))
-            else:
-                series, src = ai.load_series(sid, cache, offline, one, clock, opener)
-        except LayoutError:
-            errors[sid] = "layout"
-            continue
-        except Exception:
-            errors[sid] = "fetch"
-            continue
-        if src != "net" and not offline:
-            errors[sid] = "cache"
-            continue
-        if not series:
-            errors[sid] = "format"
-            continue
-        data[sid] = series
+            except LayoutError:
+                errors[sid] = "layout"
+                continue
+            except Exception:
+                errors[sid] = "fetch"
+                continue
+            if src != "net" and not offline:
+                errors[sid] = "cache"
+                continue
+            if not series:
+                errors[sid] = "format"
+                continue
+            data[sid] = series
     return data, errors
 
 

@@ -47,7 +47,7 @@
     세지 않는다. 같은 날짜는 하루 한 번만 다시 보고, 서로 다른 GIVE_UP일 실패한 날은 더 받지 않는다.
   - 받은 것 없이 최근 RECENT_ALARM일 안의 날이 ALARM_DAYS번 실패하면 '주소·접근이 바뀌었을 수 있음'으로 멈춘다.
   FRED(DGS 넷 — 10년 먼저): FRED_BUDGET초 안에서 요청마다 min(ai_invest_fetch.TIMEOUT, 남은 예산), 기본 머리글
-  (ai_invest_fetch.load_series), 원문 캐시는 <work>/ois/. 온라인에서 받지 못한 만기는 그 만기만 '—'(10년을 못 받으면 창이 없다).
+  (ai_invest_fetch.load_series), 온라인이면 넷을 동시에(ai_invest_fetch.load_many — DTCC 수신이 끝난 뒤에), 원문 캐시는 <work>/ois/. 온라인에서 받지 못한 만기는 그 만기만 '—'(10년을 못 받으면 창이 없다).
 
 종료코드: 0 수신이 멈추지 않았고 한 칸이라도 지금 값 / 1 그 밖(파일을 쓰지 못함 포함). 워크플로 단계는 continue-on-error, 알림 없음.
 
@@ -58,7 +58,7 @@ import os, io, re, sys, csv, json, time, zlib, zipfile, argparse, datetime, stat
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPTS)
 import cds_fetch as cd                        # 같은 DTCC 버킷 — 실패 종류(FetchError)·굳은 마감(_within)·쓰기·꼴 검사를 그대로 쓴다
-import ai_invest_fetch as ai                  # FRED 수신(load_series — 기본 머리글, 읽는 동안에도 마감)·인용의 달 이름
+import ai_invest_fetch as ai                  # FRED 수신(load_series·load_many — 기본 머리글, 읽는 동안에도 마감)·인용의 달 이름
 import render_public as rp                    # FRED 시리즈 주소 꼴
 
 REPO = os.path.dirname(SCRIPTS)
@@ -72,7 +72,7 @@ D = datetime.date
 URL = "https://kgc0418-tdw-data-0.s3.amazonaws.com/cftc/eod/CFTC_CUMULATIVE_RATES_{:%Y_%m_%d}.zip"
 
 BUDGET = 70                  # DTCC 수신 전체(초) — FRED_BUDGET과 합쳐 워크플로 단계 제한(2분) 안에서
-FRED_BUDGET = 20             # FRED 네 요청 전체(초)
+FRED_BUDGET = 20             # FRED 네 요청 전체(초) — 넷을 동시에 받는다(요청 하나가 10~12초여도 한 번에 끝난다. 하나씩이면 둘뿐이었다)
 TIMEOUT = 10                 # 요청 하나엔 min(이것, 남은 예산)
 MIN_LEFT = 1                 # 남은 예산이 이보다 적으면 요청하지 않는다
 MAX_BYTES = 40 * 1024 * 1024
@@ -422,32 +422,12 @@ def store_text(store):
 # ---------- FRED ----------
 
 def load_fred(work, offline=False, fred_load=None, clock=time.monotonic, budget=FRED_BUDGET, opener=None):
-    """{만기: [(date, %)]}와 {ID: 실패 코드}. 온라인에서 캐시로 대신한 것은 실패('fetch')로 센다(fred_load를 준 경우 — 테스트)."""
-    cache = os.path.join(work, CACHE)
-    dgs, errors = {}, {}
-    deadline = clock() + budget
-    for t in FRED_ORDER:
-        sid = DGS[t]
-        left = deadline - clock()
-        if not offline and left <= MIN_LEFT:
-            errors[sid] = "fetch"
-            continue
-        try:
-            if fred_load:
-                series, src = fred_load(sid, cache, offline=offline, timeout=min(ai.TIMEOUT, max(1.0, left)))
-            else:
-                series, src = ai.load_series(sid, cache, offline, deadline, clock, opener)
-        except Exception:
-            errors[sid] = "fetch"
-            continue
-        if src != "net" and not offline:
-            errors[sid] = "fetch"
-            continue
-        if not series:
-            errors[sid] = "format"
-            continue
-        dgs[t] = series
-    return dgs, errors
+    """{만기: [(date, %)]}와 {ID: 실패 코드} — 둘 다 FRED_ORDER 차례. 온라인에서 캐시로 대신한 것은 실패('fetch')로 센다(fred_load를
+    준 경우 — 테스트). 온라인이면 넷을 동시에 받는다(ai_invest_fetch.load_many — 요청은 FRED_ORDER 차례로 시작하고, 남은 예산이
+    1초(MIN_LEFT와 같은 값) 이하면 요청하지 않는다)."""
+    got, codes = ai.load_many([DGS[t] for t in FRED_ORDER], os.path.join(work, CACHE), offline, fred_load, clock, budget, opener)
+    dgs = {t: got[DGS[t]] for t in FRED_ORDER if DGS[t] in got}
+    return dgs, {sid: "fetch" if code == "cache" else code for sid, code in codes.items()}
 
 
 # ---------- 창 (비공개 원본 ois_dtcc.window와 같은 산식) ----------

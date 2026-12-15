@@ -6,13 +6,15 @@
 네트워크 불필요 — 가짜 urlopen(메모리 zip)·가짜 FRED loader·가짜 시계·임시 폴더. 행과 금리는 모두 지어낸 것이다(실제 DTCC 행이
 아니다).
 """
-import os, io, re, sys, csv, json, time, socket, shutil, zipfile, datetime, tempfile, unittest, contextlib, urllib.error
+import os, io, re, sys, csv, json, time, socket, shutil, zipfile, datetime, tempfile, threading, unittest, contextlib, urllib.error
+from unittest import mock
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPTS)
 import ois_fetch as of
 import cds_fetch as cd
 from test_render_public import FORBIDDEN_TEXT
+from test_oil_fetch import SLOW_REQUEST, GateFred, SlowFred, later_first, ticking
 
 REPO = os.path.dirname(SCRIPTS)
 D = datetime.date
@@ -163,6 +165,35 @@ class FakeFred:
         if sid in self.fail:
             raise RuntimeError("remote text https://bad.invalid")
         return self.series[sid], ("cache" if offline or sid in self.cache else "net")
+
+
+def fred_one_by_one(work, offline=False, fred_load=None, clock=time.monotonic, budget=of.FRED_BUDGET, opener=None):
+    """2026-12-15 이전의 ois_fetch.load_fred(하나씩 차례로) 그대로 — 동시 수신 결과의 꼴 · 차례 · 실패 코드를 이것과 견준다."""
+    cache = os.path.join(work, of.CACHE)
+    dgs, errors = {}, {}
+    deadline = clock() + budget
+    for t in of.FRED_ORDER:
+        sid = of.DGS[t]
+        left = deadline - clock()
+        if not offline and left <= of.MIN_LEFT:
+            errors[sid] = "fetch"
+            continue
+        try:
+            if fred_load:
+                series, src = fred_load(sid, cache, offline=offline, timeout=min(of.ai.TIMEOUT, max(1.0, left)))
+            else:
+                series, src = of.ai.load_series(sid, cache, offline, deadline, clock, opener)
+        except Exception:
+            errors[sid] = "fetch"
+            continue
+        if src != "net" and not offline:
+            errors[sid] = "fetch"
+            continue
+        if not series:
+            errors[sid] = "format"
+            continue
+        dgs[t] = series
+    return dgs, errors
 
 
 def fred_of(days, y=None):
@@ -516,20 +547,68 @@ class FredTest(TempDir):
         days = weekdays(D(2026, 10, 1), D(2026, 11, 13))
         f = fred_of(days)
         dgs, err = of.load_fred(self.tmp, fred_load=f)
-        self.assertEqual([s for s, _ in f.calls], ["DGS10", "DGS2", "DGS5", "DGS30"])     # 10년 먼저
-        self.assertEqual((sorted(dgs), err), ([2, 5, 10, 30], {}))
+        self.assertEqual(sorted(s for s, _ in f.calls), ["DGS10", "DGS2", "DGS30", "DGS5"])   # 넷을 한 번씩(동시에 — 적힌 차례는 정해지지 않는다)
+        self.assertEqual((list(dgs), err), ([10, 2, 5, 30], {}))                      # 결과는 FRED_ORDER 차례
         self.assertTrue(all(t <= of.ai.TIMEOUT and t <= of.FRED_BUDGET for _, t in f.calls))
         f2 = FakeFred(f.series, fail={"DGS30"}, cache={"DGS5"})
         dgs, err = of.load_fred(self.tmp, fred_load=f2)
-        self.assertEqual((sorted(dgs), err), ([2, 10], {"DGS30": "fetch", "DGS5": "fetch"}))   # 온라인 캐시 대체도 못 받은 것
+        self.assertEqual((sorted(dgs), err), ([2, 10], {"DGS5": "fetch", "DGS30": "fetch"}))   # 온라인 캐시 대체도 못 받은 것
+        self.assertEqual(list(err), ["DGS5", "DGS30"])
         dgs, err = of.load_fred(self.tmp, offline=True, fred_load=f2)
         self.assertIn(5, dgs)                                                          # --offline이면 캐시를 쓴다
-        clock = FakeClock()
+        # 10년 먼저 — 요청은 FRED_ORDER 차례로 시작한다: 시계를 읽을 때마다 8초가 흐르면 10년 · 2년만 받는다(예산 20초).
+        # (2026-12-15까지는 요청이 시계를 9초씩 미는 가짜로 보았다 — 넷을 동시에 시작하면 그 가짜는 스레드 차례에 기댄다)
         f3 = FakeFred({**f.series, "DGS2": []})
-        slow = lambda sid, *a, **k: (setattr(clock, "t", clock.t + 9), f3(sid, *a, **k))[1]
-        dgs, err = of.load_fred(self.tmp, fred_load=slow, clock=clock)
-        self.assertEqual(err, {"DGS2": "format", "DGS30": "fetch"})                   # 빈 시계열 · 예산(20초)을 다 씀
-        self.assertEqual([s for s, _ in f3.calls], ["DGS10", "DGS2", "DGS5"])
+        dgs, err = of.load_fred(self.tmp, fred_load=f3, clock=ticking(8.0))
+        self.assertEqual((list(dgs), err), ([10], {"DGS2": "format", "DGS5": "fetch", "DGS30": "fetch"}))   # 빈 시계열 · 예산을 다 씀
+        self.assertEqual(sorted(s for s, _ in f3.calls), ["DGS10", "DGS2"])
+        self.assertEqual(of.MIN_LEFT, 1)                                               # load_many의 '남은 1초 이하면 요청하지 않음'과 같은 값
+
+    # ----- 동시 수신(2026-12-15) — 도구는 test_oil_fetch. 실제 시간 여유 1초 미만이나 스레드 차례에 기대지 않는다 -----
+
+    def series(self):
+        return fred_of(weekdays(D(2026, 10, 1), D(2026, 11, 13))).series
+
+    def test_parallel_fetch_gets_all_four_where_one_by_one_gets_two(self):
+        # 요청 하나 10초 × 4 = 40초 > 상한 20초. 하나씩이면 10년 · 2년뿐이고(2026-12-15 아침 'FRED 2/4' — DGS5 · DGS30을 받지
+        # 못했다), 넷을 동시에 받으면 한 번(10초)에 끝난다. 시계는 가짜(GateFred)라 실제 시간에 기대지 않는다
+        n = len(of.FRED_ORDER)
+        self.assertGreater(SLOW_REQUEST * n, of.FRED_BUDGET)
+        self.assertLessEqual(n, of.ai.FETCH_WORKERS)
+        self.assertLessEqual(SLOW_REQUEST, of.FRED_BUDGET / 2)
+        fred = GateFred(self.series(), SLOW_REQUEST, 1, n)
+        dgs, err = fred_one_by_one(self.tmp, fred_load=fred, clock=fred.clock)
+        self.assertEqual((list(dgs), err), ([10, 2], {"DGS5": "fetch", "DGS30": "fetch"}))
+        fred = GateFred(self.series(), SLOW_REQUEST, n, n)
+        dgs, err = of.load_fred(self.tmp, fred_load=fred, clock=fred.clock)
+        self.assertFalse(fred.stuck)
+        self.assertEqual((list(dgs), err), ([10, 2, 5, 30], {}))
+        self.assertEqual(fred.now, SLOW_REQUEST)                                       # 한 묶음 = 시계 10초
+        self.assertEqual(len(set(fred.threads)), n)
+        self.assertEqual({k: v for k, v in dgs.items()}, {t: fred.data[of.DGS[t]] for t in of.FRED_ORDER})
+
+    def test_parallel_fetch_returns_the_same_as_one_by_one(self):
+        # 뒤 차례 시리즈가 먼저 끝나도 결과(만기 차례 · 실패 코드 · 그 차례)는 예전 방식과 같다
+        order = [of.DGS[t] for t in of.FRED_ORDER]
+        for kw in ({}, {"fail": {"DGS30"}, "cache": {"DGS5"}}, {"fail": {"DGS10"}}, {"cache": set(order)}):
+            got = of.load_fred(self.tmp, fred_load=SlowFred(self.series(), later_first(order), **kw))
+            want = fred_one_by_one(self.tmp, fred_load=SlowFred(self.series(), **kw))
+            self.assertEqual(got, want, kw)
+            self.assertEqual((list(got[0]), list(got[1])), (list(want[0]), list(want[1])), kw)
+        for step in (3.0, 6.0, 8.0, 12.0, 30.0):                                       # 시간이 모자라면 FRED_ORDER 끝부터 빠진다
+            got = of.load_fred(self.tmp, fred_load=SlowFred(self.series(), later_first(order)), clock=ticking(step))
+            want = fred_one_by_one(self.tmp, fred_load=SlowFred(self.series()), clock=ticking(step))
+            self.assertEqual(got, want, step)
+            self.assertEqual(list(got[1]), order[len(got[0]):], step)
+
+    def test_offline_reads_the_cache_one_by_one(self):
+        # --offline은 예전 그대로: 한 스레드에서 FRED_ORDER 차례로
+        fred = SlowFred(self.series())
+        dgs, err = of.load_fred(self.tmp, offline=True, fred_load=fred)
+        self.assertEqual([sid for sid, _ in fred.calls], [of.DGS[t] for t in of.FRED_ORDER])
+        self.assertEqual(len(set(fred.threads)), 1)
+        self.assertTrue(all(fred.offline))
+        self.assertEqual((list(dgs), err), ([10, 2, 5, 30], {}))
 
     def test_real_loader_uses_the_cache_folder_offline(self):
         cache = os.path.join(self.tmp, of.CACHE)
@@ -975,6 +1054,52 @@ class MainTest(TempDir):
         before = self.raw(of.STORE)                                                    # 두 달 뒤 — 지울 날이 생겨도 쓰지 않는다
         self.assertEqual(self.run_main(op, now=NOW + datetime.timedelta(days=60), args=("--offline",)), 1)
         self.assertEqual((op.calls, self.raw(of.STORE), os.stat(store).st_mtime), ([], before, 1))
+
+    def test_parallel_fred_writes_the_same_files_and_leaves_dtcc_alone(self):
+        # main: DTCC(예전처럼 하루씩 — 자기 예산 BUDGET)가 다 끝난 뒤 FRED 넷(동시에 — 자기 예산 FRED_BUDGET). 두 결과 파일과 로그는
+        # 예전 방식(하나씩)과 바이트까지 같다 — 못 받은 만기는 그 만기만 '—', 직전 값과 그날부터라는 날짜도 같다
+        series = fred_of(weekdays(D(2024, 9, 2), D(2026, 11, 25))).series
+        order = [of.DGS[t] for t in of.FRED_ORDER]
+        me = threading.get_ident()
+        steps = [(0, {}), (1, {"fail": {"DGS30"}, "cache": {"DGS5"}}), (2, {"fail": {"DGS10"}}), (3, {})]
+        for k, kw in steps:
+            now, got = NOW + datetime.timedelta(days=k), []
+            for kind in ("par", "seq"):
+                out, events = os.path.join(self.tmp, kind), []
+                op = FakeOpener(self.days_with_rows(now.date()))
+                fred = SlowFred(series, later_first(order), **kw)
+
+                def dtcc(url, timeout=None, op=op, events=events):
+                    events.append("dtcc")
+                    return op(url, timeout)
+
+                def load(sid, *a, fred=fred, events=events, **k2):
+                    events.append("fred")
+                    return fred(sid, *a, **k2)
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                    args = ["--out", out, "--work", os.path.join(self.tmp, kind + "_work")]
+                    if kind == "seq":
+                        with mock.patch.object(of, "load_fred", fred_one_by_one):
+                            code = of.main(args, opener=dtcc, now=now, fred_load=load)
+                    else:
+                        code = of.main(args, opener=dtcc, now=now, fred_load=load)
+                files = []
+                for name in (of.FILE, of.STORE):
+                    with open(os.path.join(out, name), "rb") as f:
+                        files.append(f.read())
+                got.append((code, files, buf.getvalue(), [u for u, _ in op.calls], [t for _, t in op.calls]))
+                self.assertEqual(events, ["dtcc"] * len(op.calls) + ["fred"] * len(order), (k, kind))   # DTCC가 다 끝난 뒤 FRED
+                self.assertEqual(sorted(sid for sid, _ in fred.calls), sorted(order), (k, kind))
+                self.assertTrue(all(t <= of.FRED_BUDGET for _, t in fred.calls))
+                self.assertEqual(me in fred.threads, kind == "seq", (k, kind))                # 지금 방식의 FRED는 일꾼 스레드에서만
+                self.assertTrue(all(t == of.TIMEOUT for _, t in op.calls))                    # DTCC 요청 하나의 시간은 그대로
+            self.assertEqual(got[0], got[1], k)
+            if k == 0:
+                self.assertEqual(len(got[0][3]), len(of.targets(now.date())))
+            if k == 1:
+                self.assertIn("받지 못한 시리즈 DGS30 · DGS5", got[0][2])
+        self.assertEqual((of.BUDGET, of.FRED_BUDGET), (70, 20))
 
     def test_budget_runs_out_and_the_next_run_continues(self):
         clock = FakeClock()
