@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-15T23:59:33+00:00",
+  "generated_at": "2026-12-17T00:03:15+00:00",
   "notice": "날짜별 공개 기록(data/history)끼리 견준 것이다. 예측이 아니고 투자 판단이나 권유가 아니다.",
-  "asof": "2026-12-15",
+  "asof": "2026-12-17",
   "headline": [
     "핵심 신호 1/11 · 1주 전 2/11",
     "1주 사이 바뀐 규칙 1개: 지준과 통화승수(충족→미충족)",
@@ -12,7 +12,7 @@
     {
       "key": "prev",
       "label": "직전 기록",
-      "from": "2026-12-14",
+      "from": "2026-12-15",
       "rules": [],
       "met": {
         "from": 1,
@@ -29,7 +29,7 @@
         "to": "0/2"
       },
       "candidate": {
-        "from": "판정불가",
+        "from": "B",
         "to": "B"
       },
       "transition": {
@@ -46,7 +46,7 @@
     {
       "key": "w1",
       "label": "1주 전",
-      "from": "2026-12-08",
+      "from": "2026-12-09",
       "rules": [
         {
           "key": "reserves_multiplier",
@@ -81,18 +81,13 @@
         "lost": [],
         "recovered": [],
         "stale": [],
-        "fresh": [
-          {
-            "series": "DEXKOUS",
-            "label": "원/달러"
-          }
-        ]
+        "fresh": []
       }
     },
     {
       "key": "w4",
       "label": "4주 전",
-      "from": "2026-11-17",
+      "from": "2026-11-19",
       "rules": [
         {
           "key": "reserves_multiplier",
@@ -131,7 +126,7 @@
       }
     }
   ],
-  "recent_from": "2026-11-16",
+  "recent_from": "2026-11-18",
   "recent": [
     {
       "date": "2026-12-14",
