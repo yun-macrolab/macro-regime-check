@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "checked_at": "2026-12-19T01:31:23+00:00",
+  "checked_at": "2026-12-19T01:41:48+00:00",
   "ok": false,
   "stage": "fetch",
   "message": "자료 수신 실패 — 직전 공개본을 유지한다",
   "data_date": "2026-12-17",
   "last_success": "2026-12-17T22:35:08+00:00",
-  "run_url": "https://github.com/yun-macrolab/macro-regime-check/actions/runs/50424707123",
+  "run_url": "https://github.com/yun-macrolab/macro-regime-check/actions/runs/50425911752",
   "refs": {
     "charts": "skipped",
     "ledger": "success",
@@ -18,19 +18,19 @@
     "credit": "success",
     "liquidity": "success",
     "fedbs": "success",
-    "tp": "failure",
+    "tp": "success",
     "cds": "success",
-    "ois": "failure",
-    "oil": "failure",
-    "macro": "success",
+    "ois": "success",
+    "oil": "success",
+    "macro": "failure",
     "lp": "success",
     "timeline": "success",
     "korea": "success"
   },
   "run": {
-    "event": "schedule",
+    "event": "workflow_dispatch",
     "scheduled_for": "2026-12-18T22:17:00+00:00",
-    "started_at": "2026-12-19T01:22:00+00:00",
-    "delay_min": 185
+    "started_at": "2026-12-19T01:32:51+00:00",
+    "delay_min": 195
   }
 }
