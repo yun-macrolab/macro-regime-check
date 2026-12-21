@@ -1,1 +1,1 @@
-{"schema":1,"state":"success","ok":true,"started_at":"2026-12-19T01:40:20+00:00","checked_at":"2026-12-19T01:41:48+00:00","last_success":"2026-12-19T01:41:48+00:00","run_url":"https://github.com/yun-macrolab/macro-regime-check/actions/runs/50425911752"}
+{"schema":1,"state":"partial","ok":false,"started_at":"2026-12-21T22:28:28+00:00","checked_at":"2026-12-21T22:30:33+00:00","last_success":"2026-12-19T01:41:48+00:00","run_url":"https://github.com/yun-macrolab/macro-regime-check/actions/runs/50914004292","failed":["auctions","calendar","ktb_ops","ktb_plans","offerings"]}
