@@ -378,9 +378,14 @@ test('the notes are shown as the data writes them', async () => {
 test('a meeting whose date has passed without a result is not called upcoming (fixed clock, Korean date)', async () => {
   const kst = s => Date.parse(s + '+09:00');
   const ledgerTitles = t => all(t.doc.getElementById('ledger'), n => (n.attrs.title || '').includes('2026-12-09')).map(n => n.attrs.title);
-  // 마지막 회의를 결과 없는 12-08~09로 고정한다 — 지금 자료에 12월 결과를 옮겨도 테스트가 그대로
-  const pinDec = d => Object.assign(d.meetings_2026[d.meetings_2026.length - 1],
-    { first_day: '2026-12-08', date: '2026-12-09', decision: '예정', vote: null, dissents: [] });
+  // 마지막 회의를 결과 없는 12-08~09로 고정한다 — 지금 자료에 12월 결과를 옮겨도 테스트가 그대로. 다음 해 칸(2026-12-24에 자료에
+  // 넣었다 — meetings_2027 · events_2027 · 사람마다 dissents_2027 · stance_start_2027)도 걷어 '옮기기 전'의 자료로 되돌린다
+  const pinDec = d => {
+    delete d.meetings_2027; delete d.events_2027;
+    d.people.forEach(p => { delete p.dissents_2027; delete p.stance_start_2027; });
+    Object.assign(d.meetings_2026[d.meetings_2026.length - 1],
+      { first_day: '2026-12-08', date: '2026-12-09', decision: '예정', vote: null, dissents: [] });
+  };
   // 회의 첫날(한국 12-08) — 꼬리말은 '회의 중', '첫날까지 회의 중'이 아니다
   const d8 = boot(file([]), '', pinDec, kst('2026-12-08T10:00:00'));
   const foot8 = byClass(d8.doc.getElementById('ledger'), 'soon');
@@ -411,7 +416,7 @@ test('a meeting whose date has passed without a result is not called upcoming (f
   assert.equal(byClass(byClass(d7.doc.getElementById('ledger'), 'r-dec')[0], 'plan')[0].textContent, '예정');
   assert.ok(ledgerTitles(d7).some(s => s.includes('아직 열리지 않음')));
   // 2027년 초 — 투표권 줄은 '올해'가 아니라 '2026'
-  const y27 = boot(file([]), '#barkin', null, kst('2027-01-05T10:00:00'));
+  const y27 = boot(file([]), '#barkin', pinDec, kst('2027-01-05T10:00:00'));                    // 회의 칸(meetings_2027)을 넣기 전
   const ft = y27.doc.getElementById('file').textContent;
   assert.match(ft, /2026 투표권 없음 — 토론·점도표만/);
   assert.doesNotMatch(ft, /올해 (투표권|반대 기록)/);
@@ -421,8 +426,13 @@ test('the year comes from the Korean date: voter_<year> and meetings_<year>, and
   // 해마다 코드를 고치지 않는다 — 올해(Y)는 한국 날짜의 해, 장부의 해(MY)는 회의 칸이 있는 가장 늦은 해(올해까지). 지어낸 날짜 넷:
   // 2026년 중 · 마지막 회의 뒤(2026-12-10) · 교대 뒤(2027-01-02, voter_2027 있음) · 칸 없는 해(2028-01-02)
   const kst = s => Date.parse(s + '+09:00');
-  const pinDec = d => Object.assign(d.meetings_2026[d.meetings_2026.length - 1],
-    { first_day: '2026-12-08', date: '2026-12-09', decision: '예정', vote: null, dissents: [] });
+  // pinDec = 12월 결과와 다음 해 칸을 옮기기 전의 자료(위 테스트와 같다 — 2026-12-24에 자료에 둘 다 넣었다)
+  const pinDec = d => {
+    delete d.meetings_2027; delete d.events_2027;
+    d.people.forEach(p => { delete p.dissents_2027; delete p.stance_start_2027; });
+    Object.assign(d.meetings_2026[d.meetings_2026.length - 1],
+      { first_day: '2026-12-08', date: '2026-12-09', decision: '예정', vote: null, dissents: [] });
+  };
   const txt = (t, id) => t.doc.getElementById(id).textContent;
   const vrow = t => byClass(t.doc.getElementById('file'), 'vrow')[0].kids.map(k => [k.textContent, k.cls().filter(c => c !== 'lamp').join(' ')]);
   const note = t => byClass(t.doc.getElementById('file'), 'badge-note')[0].textContent;
@@ -430,11 +440,12 @@ test('the year comes from the Korean date: voter_<year> and meetings_<year>, and
   const railHead = t => byClass(t.doc.root, 'rail-head')[0].textContent;
   const ledgerNames = t => all(t.doc.getElementById('ledger'), n => n.tag === 'tbody')[0].kids.map(r => r.attrs['data-key']);
   const swapHeads = t => all(t.doc.getElementById('swap'), n => n.tag === 'h4').map(n => n.textContent);
-  const D = (() => { const s = { window: {} }; vm.runInNewContext(DATA_JS, s); return s.window.PEOPLE_DATA; })();
+  const RAW = (() => { const s = { window: {} }; vm.runInNewContext(DATA_JS, s); return s.window.PEOPLE_DATA; })();   // 지금 자료 그대로
+  const D = (() => { const s = { window: {} }; vm.runInNewContext(DATA_JS, s); pinDec(s.window.PEOPLE_DATA); return s.window.PEOPLE_DATA; })();
   const count = y => D.people.filter(p => p['voter_' + y]).length;
   assert.equal(D.people.find(p => p.key === 'barkin').voter_2026, false);                       // 이 검사가 기대는 자료(바킨 2027 교대)
   assert.equal(D.people.find(p => p.key === 'barkin').voter_2027, true);
-  assert.ok(!('voter_2028' in D.people[0]) && !('meetings_2027' in D));
+  assert.ok(!('voter_2028' in D.people[0]) && !('meetings_2027' in D));                          // D는 옮기기 전으로 되돌린 사본
 
   // ① 2026년 중 — 올해 2026 · 내년 2027, 다음 회의까지 D-n
   const mid = boot(file([]), '#barkin', pinDec, kst('2026-06-01T10:00:00'));
@@ -497,6 +508,16 @@ test('the year comes from the Korean date: voter_<year> and meetings_<year>, and
   assert.equal(note(board), '운영자 분류 · 당연직');
   for (const t of [y27, y28]) assert.match(txt(t, 'file'), /04말하는 방식과 2026 기록/);       // '올해 기록'이라 하지 않는다 — 보이는 것은 2026 기록
   assert.match(txt(y27m, 'file'), /04말하는 방식과 2027 기록/);
+
+  // ⑤ 지금 자료 그대로(고치지 않고) — 다음 해 회의 칸이 있으면 1월 2일의 장부는 그 해 것이고, 그 전 12월에는 다음 회의를 찾는다
+  if ('meetings_2027' in RAW) {
+    const real27 = boot(file([]), '#barkin', null, kst('2027-01-02T10:00:00'));
+    assert.equal(txt(real27, 'ledger-year'), '2027');
+    assert.equal(diss(real27), '2027 반대 기록 없음');
+    const real26 = boot(file([]), '#barkin', null, kst('2026-12-28T10:00:00'));
+    assert.equal(txt(real26, 'ledger-year'), '2026');
+    assert.doesNotMatch(txt(real26, 'dday'), /미입력/);
+  }
 });
 
 test('each district shows its state-level approximation on hover — the table row and the map seals', async () => {

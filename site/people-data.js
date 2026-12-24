@@ -361,10 +361,75 @@ window.PEOPLE_DATA = {
   {
    "first_day": "2026-12-08",
    "date": "2026-12-09",
+   "decision": "인상 +25bp → 4.00~4.25%",
+   "vote": "12-0",
+   "dissents": [],
+   "note": "2026년 두 번째 인상. 성명 '경제활동 strong pace' · '물가 여전히 높음', 점도표 포함 [1차 성명]",
+   "chair": "warsh"
+  }
+ ],
+ "meetings_2027": [
+  {
+   "first_day": "2027-01-26",
+   "date": "2027-01-27",
    "decision": "예정",
    "vote": null,
    "dissents": [],
-   "note": "점도표 포함 [2차 일정]",
+   "note": "잠정 일정 [1차 일정 — 연준 2026-11-12 개정]",
+   "chair": "warsh"
+  },
+  {
+   "first_day": "2027-03-16",
+   "date": "2027-03-17",
+   "decision": "예정",
+   "vote": null,
+   "dissents": [],
+   "note": "점도표 포함 · 잠정 일정 [1차 일정 — 연준 2026-11-12 개정]",
+   "chair": "warsh"
+  },
+  {
+   "first_day": "2027-04-27",
+   "date": "2027-04-28",
+   "decision": "예정",
+   "vote": null,
+   "dissents": [],
+   "note": "잠정 일정 [1차 일정 — 연준 2026-11-12 개정]",
+   "chair": "warsh"
+  },
+  {
+   "first_day": "2027-06-08",
+   "date": "2027-06-09",
+   "decision": "예정",
+   "vote": null,
+   "dissents": [],
+   "note": "점도표 포함 · 잠정 일정 [1차 일정 — 연준 2026-11-12 개정]",
+   "chair": "warsh"
+  },
+  {
+   "first_day": "2027-07-27",
+   "date": "2027-07-28",
+   "decision": "예정",
+   "vote": null,
+   "dissents": [],
+   "note": "잠정 일정 [1차 일정 — 연준 2026-11-12 개정]",
+   "chair": "warsh"
+  },
+  {
+   "first_day": "2027-09-14",
+   "date": "2027-09-15",
+   "decision": "예정",
+   "vote": null,
+   "dissents": [],
+   "note": "점도표 포함 · 잠정 일정 [1차 일정 — 연준 2026-11-12 개정]",
+   "chair": "warsh"
+  },
+  {
+   "first_day": "2027-11-16",
+   "date": "2027-11-17",
+   "decision": "예정",
+   "vote": null,
+   "dissents": [],
+   "note": "점도표 포함 · 직전 10-26~27은 통화정책 전략 회의(정책 결정 · 성명 없음 — 이 장부에 싣지 않음) · 잠정 일정 [1차 일정 — 연준 2026-11-12 개정]",
    "chair": "warsh"
   }
  ],
@@ -489,6 +554,7 @@ window.PEOPLE_DATA = {
    "cert": "1차"
   }
  ],
+ "events_2027": [],
  "people": [
   {
    "key": "warsh",
@@ -510,6 +576,7 @@ window.PEOPLE_DATA = {
    "camp": "중립",
    "stance_now": 0.5,
    "stance_start_2026": -0.5,
+   "stance_start_2027": 0.5,
    "stance_basis": "9월 인상 뒤 동결·12월 미정, 매파 쪽 중도(추론). 연초는 2025 인하론 시기",
    "shift_note": "2025 공개 인하론 → 9월 인상 주도 → 지금은 미리 정하지 않음",
    "journey": [
@@ -639,6 +706,7 @@ window.PEOPLE_DATA = {
     }
    ],
    "dissents_2026": [],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-10-28",
@@ -734,6 +802,7 @@ window.PEOPLE_DATA = {
    "camp": "중립·강경 편향",
    "stance_now": 0.5,
    "stance_start_2026": 0,
+   "stance_start_2027": 0.5,
    "stance_basis": "인상 배제 않되 서두르지 않음, 의장과 함께 매파 쪽으로 움직인 중도",
    "shift_note": "1월 '신중한 낙관' → 7월 '기조 재고' → 9월 인상 찬성",
    "journey": [
@@ -859,6 +928,7 @@ window.PEOPLE_DATA = {
     }
    ],
    "dissents_2026": [],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-10-28",
@@ -948,6 +1018,7 @@ window.PEOPLE_DATA = {
    "camp": "중립·강경 편향",
    "stance_now": 0,
    "stance_start_2026": -1.5,
+   "stance_start_2027": 0,
    "stance_basis": "다수안에 표, 인상 속도 조절 쪽 '급하지 않다'. 1월엔 본인 점 3회 인하",
    "shift_note": "1월 '3회 인하' → 9월 인상 찬성 → 10월 '급하지 않다'",
    "journey": [
@@ -1078,6 +1149,7 @@ window.PEOPLE_DATA = {
     }
    ],
    "dissents_2026": [],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-10-28",
@@ -1190,6 +1262,7 @@ window.PEOPLE_DATA = {
    "camp": "강경",
    "stance_now": 1,
    "stance_start_2026": -1.5,
+   "stance_start_2027": 1,
    "stance_basis": "'예상대로면 추가 인상, 연속일 필요 없음'. 1월엔 인하 쪽 반대표",
    "shift_note": "1월 인하 반대표 → 3월 동결 → 9월 인상 → 추가 인상",
    "journey": [
@@ -1300,6 +1373,7 @@ window.PEOPLE_DATA = {
      "side": "인하"
     }
    ],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-10-28",
@@ -1394,6 +1468,7 @@ window.PEOPLE_DATA = {
    "camp": "중립",
    "stance_now": 1,
    "stance_start_2026": 0,
+   "stance_start_2027": 1,
    "stance_basis": "9월부터 '추가 조정이 기본 시나리오', 반대표 없음. 봄엔 '당분간 동결'",
    "shift_note": "봄 '당분간 동결·특히 경계' → 9월 '추가 조정 기본'",
    "journey": [
@@ -1527,6 +1602,7 @@ window.PEOPLE_DATA = {
     }
    ],
    "dissents_2026": [],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-10-28",
@@ -1621,6 +1697,7 @@ window.PEOPLE_DATA = {
    "camp": "중립·강경 편향",
    "stance_now": 1.5,
    "stance_start_2026": 0.5,
+   "stance_start_2027": 1.5,
    "stance_basis": "인플레 우선 매파, 10월 첫 인상 쪽 반대. 2월 '위험이 인플레 쪽'",
    "shift_note": "2025 합의파 → 2월부터 단계적 매파 예고 → 10월 첫 반대",
    "journey": [
@@ -1820,6 +1897,7 @@ window.PEOPLE_DATA = {
      "side": "인상"
     }
    ],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-10-28",
@@ -1920,6 +1998,7 @@ window.PEOPLE_DATA = {
    "camp": "온건",
    "stance_now": 0.5,
    "stance_start_2026": -0.5,
+   "stance_start_2027": 0.5,
    "stance_basis": "공개 발언 없이 다수 쪽 투표(9월 인상 찬성). 4월엔 완화 편향 유지 쪽",
    "shift_note": "4월 완화 편향 유지 → 9월 인상 찬성(투표로만 드러남)",
    "journey": [
@@ -2091,6 +2170,7 @@ window.PEOPLE_DATA = {
     }
    ],
    "dissents_2026": [],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-10-28",
@@ -2180,6 +2260,7 @@ window.PEOPLE_DATA = {
    "camp": "중립·강경 편향",
    "stance_now": 0.5,
    "stance_start_2026": -0.5,
+   "stance_start_2027": 0.5,
    "stance_basis": "'서두를 필요 없다', 전망대로면 연말 한 번 더(조건부), 2027엔 불필요. 연초는 완화 쪽",
    "shift_note": "연초 완화 쪽 → 7월 '잘 자리 잡음' → 9월 '연말 한 번 더'",
    "journey": [
@@ -2301,6 +2382,7 @@ window.PEOPLE_DATA = {
     }
    ],
    "dissents_2026": [],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-10-28",
@@ -2410,6 +2492,7 @@ window.PEOPLE_DATA = {
    "camp": "중립·강경 편향",
    "stance_now": 1,
    "stance_start_2026": -0.5,
+   "stance_start_2027": 1,
    "stance_basis": "'연말 전 조금 더 인상' 예상(횟수 미언급). 3월엔 '조정 긴급성 없음'",
    "shift_note": "3월 '긴급성 없음' → 5월 '인내 줄어' → 10월 '조금 더 인상'",
    "journey": [
@@ -2579,6 +2662,7 @@ window.PEOPLE_DATA = {
     }
    ],
    "dissents_2026": [],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-10-13",
@@ -2661,6 +2745,7 @@ window.PEOPLE_DATA = {
    "camp": "강경",
    "stance_now": 1,
    "stance_start_2026": -1,
+   "stance_start_2027": 1,
    "stance_basis": "'예상대로면 소폭 추가 긴축 정당화', 표는 늘 다수. 1월엔 '연내 소폭 인하' 전망",
    "shift_note": "1월 '연내 소폭 인하' → 5월 '인하는 진전 뒤' → 8월 '열린 마음' → 9월 '소폭 추가 긴축'",
    "journey": [
@@ -2742,6 +2827,7 @@ window.PEOPLE_DATA = {
     }
    ],
    "dissents_2026": [],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-10-28",
@@ -2836,6 +2922,7 @@ window.PEOPLE_DATA = {
    "camp": "강경",
    "stance_now": 2,
    "stance_start_2026": 0,
+   "stance_start_2027": 2,
    "stance_basis": "+25bp씩 '작게, 비교적 빨리', 올해 반대 3회(4월 문구·7·10월 인상). 2월엔 '인내'",
    "shift_note": "2월 '중립 부근·인내' → 4·7·10월 매파 쪽 반대",
    "journey": [
@@ -2918,6 +3005,7 @@ window.PEOPLE_DATA = {
      "side": "인상"
     }
    ],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-10-28",
@@ -3022,6 +3110,7 @@ window.PEOPLE_DATA = {
    "camp": "중립·강경 편향",
    "stance_now": 0.5,
    "stance_start_2026": 0,
+   "stance_start_2027": 0.5,
    "stance_basis": "물가 우선 서술, 추가 인상은 'We'll see'. 3월엔 '동결이 신중'",
    "shift_note": "3월 '동결이 신중' → 9월 인상 설명 → 추가는 'We'll see'",
    "journey": [
@@ -3095,6 +3184,7 @@ window.PEOPLE_DATA = {
     }
    ],
    "dissents_2026": [],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-09-22",
@@ -3179,6 +3269,7 @@ window.PEOPLE_DATA = {
    "camp": "미정",
    "stance_now": null,
    "stance_start_2026": null,
+   "stance_start_2027": null,
    "stance_basis": "통화정책 공개 발언 없음 — 판단 불가(침묵이 기준선)",
    "shift_note": "입장 변화 기록 없음, 정식 총재 인선이 관건",
    "journey": [
@@ -3214,6 +3305,7 @@ window.PEOPLE_DATA = {
    ],
    "phrases": [],
    "dissents_2026": [],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-10-28",
@@ -3286,6 +3378,7 @@ window.PEOPLE_DATA = {
    "camp": "강경",
    "stance_now": 1,
    "stance_start_2026": 0,
+   "stance_start_2027": 1,
    "stance_basis": "'지속 공급 충격은 못 넘겨본다', 조건부 추가 긴축 쪽. 3월엔 양방향",
    "shift_note": "25-12 동결 쪽 반대 → 3월 양방향 → 9월 '어려운 길뿐'",
    "journey": [
@@ -3395,6 +3488,7 @@ window.PEOPLE_DATA = {
     }
    ],
    "dissents_2026": [],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-09-21",
@@ -3479,6 +3573,7 @@ window.PEOPLE_DATA = {
    "camp": "강경",
    "stance_now": 1.5,
    "stance_start_2026": 0,
+   "stance_start_2027": 1.5,
    "stance_basis": "'추가 긴축 필요, 이르고 점진적으로'(10-30). 1월엔 '실질 중립, 더 내리면 안 됨'",
    "shift_note": "1월 '실질 중립' → 4월 인상 지지 가능 → 10월 '추가 긴축'",
    "journey": [
@@ -3589,6 +3684,7 @@ window.PEOPLE_DATA = {
     }
    ],
    "dissents_2026": [],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-10-30",
@@ -3673,6 +3769,7 @@ window.PEOPLE_DATA = {
    "camp": "강경",
    "stance_now": 1,
    "stance_start_2026": -0.5,
+   "stance_start_2027": 1,
    "stance_basis": "점진 매파, '연내 1회+27년 1회'(27년은 중앙값 위). 전쟁 전엔 완화 편향·1회 인하 지지",
    "shift_note": "연초 1회 인하 지지 → 4·7월 매파 반대 → '연내 1회+27년 1회'",
    "journey": [
@@ -3813,6 +3910,7 @@ window.PEOPLE_DATA = {
      "side": "인상"
     }
    ],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-10-28",
@@ -3905,6 +4003,7 @@ window.PEOPLE_DATA = {
    "camp": "강경",
    "stance_now": 1.5,
    "stance_start_2026": 0.5,
+   "stance_start_2027": 1.5,
    "stance_basis": "'정책은 긴축적이지 않아 더 조여야'(8월), 9월 인상 지지. 3월부터 물가 쪽",
    "shift_note": "25년 인하에 두 번 반대 → 8월 '더 조여야' → 9월 인상 지지",
    "journey": [
@@ -4027,6 +4126,7 @@ window.PEOPLE_DATA = {
     }
    ],
    "dissents_2026": [],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-09-18",
@@ -4119,6 +4219,7 @@ window.PEOPLE_DATA = {
    "camp": "강경",
    "stance_now": 1.5,
    "stance_start_2026": 0,
+   "stance_start_2027": 1.5,
    "stance_basis": "'최소 두 번 더 25bp 뒤 멈춤', 목적지는 강경·시점은 유연. 2월엔 중립 근처",
    "shift_note": "2월 '중립 근처' → 4·7월 반대 → '최소 두 번 더'",
    "journey": [
@@ -4226,6 +4327,7 @@ window.PEOPLE_DATA = {
      "side": "인상"
     }
    ],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-10-30",
@@ -4320,6 +4422,7 @@ window.PEOPLE_DATA = {
    "camp": "강경",
    "stance_now": null,
    "stance_start_2026": null,
+   "stance_start_2027": null,
    "stance_basis": "2026년 금리 발언 미확인 — 판단 보류(2025엔 인하 지지)",
    "shift_note": "2025 인하 지지 → 2026 금리 발언 없음(판단 보류)",
    "journey": [
@@ -4425,6 +4528,7 @@ window.PEOPLE_DATA = {
     }
    ],
    "dissents_2026": [],
+   "dissents_2027": [],
    "recent": [
     {
      "date": "2026-10-30",
