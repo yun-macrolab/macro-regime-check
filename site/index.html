@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="dashboard.css">
 <link rel="stylesheet" href="evening.css">
+<link rel="stylesheet" href="global_bonds.css">
 <link rel="stylesheet" href="notes.css">
 <script>
 // 움직임 — 직접 고른 값이 있으면 그것, 없으면 기기 설정(움직임 줄이기)을 따른다. 그리기 전에 정해 깜박임을 막는다
@@ -33,7 +34,7 @@
       <label for="cmd" aria-hidden="true">&gt;</label>
       <input id="cmd" name="cmd" list="cmd-list" spellcheck="false" aria-label="화면 이동 명령"
              placeholder="화면 이름+Enter (예: 금리, AI)">
-      <datalist id="cmd-list"><option value="저녁판"><option value="읽기 노트"><option value="전체"><option value="금리·커브"><option value="물가"><option value="신용·경기"><option value="유동성"><option value="한국 시장"><option value="한국 신용"><option value="수급·입찰"><option value="국채 수급·해외 보유"><option value="AI 투자"><option value="기록 장부"><option value="판단 연표"><option value="출처·갱신"><option value="용어 사전"></datalist>
+      <datalist id="cmd-list"><option value="저녁판"><option value="해외 채권"><option value="읽기 노트"><option value="전체"><option value="금리·커브"><option value="물가"><option value="신용·경기"><option value="유동성"><option value="한국 시장"><option value="한국 신용"><option value="수급·입찰"><option value="국채 수급·해외 보유"><option value="AI 투자"><option value="기록 장부"><option value="판단 연표"><option value="출처·갱신"><option value="용어 사전"></datalist>
       <button type="submit">이동</button>
       <span id="cmd-msg" class="cmd-msg" role="status"></span>
     </form>
@@ -171,6 +172,8 @@
     <p id="empty-rules" class="empty-state" hidden>이 카테고리에 선택한 상태의 규칙이 없습니다. ‘전체 상태’를 선택해 보세요.</p>
   </section>
 
+  <!-- 해외 채권(global_bonds.js ← global_bonds_data.js, 손으로 올린다) — 저녁판 위의 요약, #evening/global이면 전용 화면 -->
+  <section id="global-bonds-wrap" hidden aria-label="해외 채권"></section>
   <section id="evening-wrap" hidden aria-label="저녁판"></section>
   <section id="notes-wrap" hidden aria-label="읽기 노트"></section>
   <section id="sources-wrap" hidden>
@@ -205,6 +208,8 @@
 <script src="korea.js"></script>
 <script src="fiweekly.js"></script>
 <script src="evening.js"></script>
+<script src="global_bonds_data.js"></script>
+<script src="global_bonds.js"></script>
 <script src="notes.js"></script>
 <script src="ai_invest.js"></script>
 <script src="oil.js"></script>
@@ -892,7 +897,11 @@ function applyView() {
     if(a.dataset.view === activeView || (a.dataset.view === "korea" && activeView.startsWith("korea-"))) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
   window.KoreaMarket?.setView(activeView);
-  window.Evening?.setView(activeView, viewArg);
+  const globalBonds = window.GlobalBonds?.setView(activeView, viewArg);   // "#evening/global"이면 true — 저녁판 자리에 해외 채권 화면
+  if (globalBonds) {
+    document.getElementById("view-title").textContent = window.GlobalBonds.TITLE;
+    document.getElementById("view-description").textContent = window.GlobalBonds.ABOUT;
+  } else window.Evening?.setView(activeView, viewArg);
   window.ReadingNotes?.setView(activeView, viewArg);
   const cur = document.querySelector("#category-nav a[aria-current]");
   if (cur && cur.scrollIntoView) cur.scrollIntoView({ inline: "nearest", block: "nearest" });
@@ -920,7 +929,7 @@ function applyView() {
   document.getElementById("lp-ref").hidden = !(available.lp && activeView === "all");
   document.getElementById("sources-wrap").hidden = activeView !== "sources";
   const gw = document.getElementById("glossary-wrap"); if (gw) gw.hidden = activeView !== "glossary";
-  document.getElementById("evening-wrap").hidden = activeView !== "evening";
+  document.getElementById("evening-wrap").hidden = activeView !== "evening" || !!globalBonds;
   document.getElementById("notes-wrap").hidden = activeView !== "notes";
   let shown = 0;
   document.querySelectorAll(".rule").forEach(card => {
@@ -978,6 +987,7 @@ function go(text) {
   const byNumber = /^[1-9]$/.test(q) ? VIEWS[Number(q) - 1] : null;
   // AI 투자 화면은 이 낱말들과 똑같을 때만 — 'ai'가 'a'·'main'·'daily' 같은 입력을 가로채지 않게(숫자 키도 없다). 기록 장부도 같다
   const detail = q === "한국 신용" ? ["korea-credit"] : ["수급", "입찰", "수급·입찰"].includes(q) ? ["korea-flows"]
+    : ["해외 채권", "글로벌 채권", "일본 국채", "jgb"].includes(q) ? ["evening/global"]
     : ["ai", "ai 투자", "인공지능", "데이터센터"].includes(q) ? ["ai"]
     : ["기록", "장부", "기록 장부", "평가 약속", "연표", "판단 연표", "ledger"].includes(q) ? ["ledger"]
     : supply ? ["rates"] : null;
@@ -1016,7 +1026,7 @@ document.getElementById("cmd-form").addEventListener("submit", ev => {
       title.focus({ preventScroll: true });
     }, 60);
   }
-  else { input.select(); msg.textContent = input.value.trim() ? "없는 화면 — 금리, 물가, 신용, 유동성, 한국, AI, 기록, 출처, 저녁판, 노트, 용어" : ""; }
+  else { input.select(); msg.textContent = input.value.trim() ? "없는 화면 — 금리, 물가, 신용, 유동성, 한국, AI, 기록, 출처, 저녁판, 해외 채권, 노트, 용어" : ""; }
 });
 // 첫 화면 안내의 '국면 참고 설명 보기' — 주소를 바꾸지 않고 '레짐 점검 참고' 절 제목으로 내려가 초점. 그 절이 없으면(읽는 중이거나
 // 자료 없음) '주제별 점검' 제목으로

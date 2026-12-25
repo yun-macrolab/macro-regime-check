@@ -1,0 +1,115 @@
+/* 해외 채권 화면 (2026-12-26) — 색 · 글꼴은 dashboard.css의 변수만 쓴다. 선택자는 모두 .gb- 또는 #global-bonds-wrap으로 시작한다.
+   앞 기간은 흐린 회색, 이번 기간은 호박색. 숫자 글자는 본문색으로 두고 막대만 색을 갖는다. */
+#global-bonds-wrap { min-width: 0; overflow-wrap: anywhere; }
+#global-bonds-wrap p { margin: 0; }
+#global-bonds-wrap time { white-space: nowrap; }
+.gb-small { font-size: 12.5px; color: var(--dim); }
+
+/* ── 저녁판 위의 요약 ── */
+.gb-brief { padding: 12px 16px 14px; border: 1px solid var(--rule); border-top: 3px solid var(--key); background: var(--panel); }
+.gb-brief-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 18px; font-size: 12.5px; color: var(--dim); }
+.gb-brief-head strong { margin-right: 4px; font-size: 14px; color: var(--key); }
+.gb-brief h2 { margin: 6px 0 2px; font-size: 20px; line-height: 1.4; }
+.gb-brief h2 a { color: var(--ink); text-decoration: none; }
+.gb-brief h2 a:hover { text-decoration: underline; }
+.gb-unit { font-size: 12.5px; color: var(--dim); }
+.gb-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 20px; margin: 10px 0 12px; }
+.gb-figures div { padding-top: 6px; border-top: 1px solid var(--rule); }
+.gb-figures dt { font-size: 13px; color: var(--dim); }
+.gb-figures dd { margin: 0; font: 500 15px/1.5 var(--f-mono); font-variant-numeric: tabular-nums; color: var(--dim); }
+.gb-figures dd strong { font-size: 19px; font-weight: 600; color: var(--ink); }
+.gb-figures dd small { display: block; font: 500 13px var(--f-text); color: var(--amber); }
+.gb-figures dd small.gb-same { color: var(--ink); }
+.gb-go { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; font-size: 13px; }
+.gb-more { display: inline-block; padding: 6px 14px; background: var(--key); color: var(--black); font-weight: 600; text-decoration: none; }
+
+/* ── 전용 화면 ── */
+.gb-back { font-size: 13px; }
+.gb-entry { margin-top: 10px; }
+.gb-kicker { font-size: 13px; color: var(--key); }
+.gb-entry h2 { max-width: 26em; margin: 4px 0 8px; font-size: 27px; line-height: 1.35; }
+.gb-lead { max-width: 46em; font-size: 16px; line-height: 1.7; }
+.gb-dates { display: flex; flex-wrap: wrap; gap: 6px 32px; margin: 14px 0 0; padding: 10px 0; border-block: 1px solid var(--rule); }
+.gb-dates dt { font-size: 12.5px; color: var(--dim); }
+.gb-dates dd { margin: 0; font-size: 14px; }
+.gb-entry h3, .gb-analysts h3 { font-size: 16px; }
+.gb-entry > h3, .gb-cols h3 { margin: 26px 0 8px; }
+.gb-cols { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 0 44px; }
+.gb-cols > div:first-child > .gb-table { margin-top: 24px; }
+.gb-table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.gb-table caption { padding-bottom: 6px; text-align: left; font-size: 16px; font-weight: 600; }
+.gb-table th, .gb-table td { padding: 8px 0 8px 14px; border-bottom: 1px solid var(--rule); text-align: right; vertical-align: top; font-weight: 400; }
+.gb-table th:first-child { width: 44%; padding-left: 0; text-align: left; }
+.gb-table thead th { font-size: 12.5px; line-height: 1.45; color: var(--dim); white-space: pre-line; vertical-align: bottom; }
+.gb-table td { font: 400 15px/1.5 var(--f-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gb-table td strong { font-weight: 600; }
+.gb-table td small { display: block; font-size: 12.5px; }
+.gb-table .gb-total > * { padding-block: 10px; border-bottom: 2px solid var(--dim); font-weight: 600; }
+.gb-table .gb-total td { font-size: 17px; }
+.gb-table td:last-child { color: var(--amber); }
+.gb-table .gb-flat td:last-child { font-family: var(--f-text); font-size: 14px; color: var(--ink); }
+.gb-bars { display: grid; gap: 2px; margin-top: 5px; }
+.gb-bar { height: 5px; min-width: 2px; border-radius: 0 3px 3px 0; }
+.gb-old { background: var(--dim); }
+.gb-new { background: var(--amber); }
+.gb-key { display: inline-block; width: 9px; height: 9px; margin-right: 5px; }
+#global-bonds-wrap .gb-table + .gb-small { margin-top: 8px; }
+.gb-proof { margin: 0; padding: 0; list-style: none; }
+.gb-proof li { display: flex; flex-wrap: wrap; gap: 0 12px; padding: 6px 0; border-bottom: 1px solid var(--rule); font-size: 14px; }
+.gb-proof li > span { color: var(--dim); }
+.gb-reading { padding: 0 0 14px; font-size: 15px; line-height: 1.7; }
+.gb-reading + .gb-reading { padding-top: 14px; border-top: 1px solid var(--rule); }
+.gb-claim { font-weight: 600; color: var(--key); }
+.gb-next { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--rule); }
+.gb-next li { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 4px 14px; padding: 10px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
+.gb-next time { font-weight: 600; }
+.gb-korea { margin-top: 28px; padding: 16px 20px 18px; background: var(--panel); border: 1px solid var(--rule); }
+#global-bonds-wrap .gb-korea p { max-width: 50em; margin-top: 8px; font-size: 15px; line-height: 1.7; }
+#global-bonds-wrap .gb-korea .gb-small { font-size: 13px; }
+#global-bonds-wrap .gb-korea .gb-question { font-size: 19px; font-weight: 600; line-height: 1.5; }
+.gb-result { padding-top: 10px; border-top: 1px solid var(--rule); }
+.gb-checks, .gb-views, .gb-analysts { margin-top: 36px; font-size: 15px; line-height: 1.7; }
+.gb-checks h2, .gb-views h2, .gb-analysts h2 { margin-bottom: 4px; font-size: 20px; }
+.gb-checks article { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); gap: 10px 44px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--rule); }
+.gb-checks h3, .gb-views h3 { margin-bottom: 4px; font-size: 16px; line-height: 1.5; }
+.gb-checks details { margin-top: 6px; font-size: 14px; }
+.gb-checks summary { padding: 5px 0; cursor: pointer; color: var(--key); }
+.gb-checks ul { margin: 2px 0 8px; padding-left: 18px; }
+.gb-tally { margin: 0 0 6px; }
+.gb-tally div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--rule); }
+.gb-tally dt { font-size: 14px; }
+.gb-tally dd { margin: 0; font: 600 18px/1.5 var(--f-mono); font-variant-numeric: tabular-nums; }
+.gb-tally small { font: 400 12.5px var(--f-text); }
+.gb-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 44px; margin: 14px 0; }
+.gb-sides > div { padding: 12px 0; border-block: 1px solid var(--rule); }
+.gb-analysts article { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 8px 44px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--rule); font-size: 14.5px; line-height: 1.7; }
+#global-bonds-wrap .gb-foot { margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--rule); }
+
+@media (max-width: 900px) {
+  .gb-cols, .gb-checks article, .gb-analysts article { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .gb-sides { grid-template-columns: minmax(0, 1fr); }
+  .gb-sides > div + div { border-top: 0; }
+  .gb-brief { padding: 10px 12px 12px; }
+  .gb-brief h2 { font-size: 18px; }
+  .gb-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+  .gb-figures dd { font-size: 14px; }
+  .gb-figures dd strong { font-size: 17px; }
+  .gb-entry h2 { font-size: 22px; }
+  .gb-lead { font-size: 15px; }
+  .gb-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+  .gb-table { font-size: 14px; }
+  .gb-table th, .gb-table td { padding-left: 8px; }
+  .gb-table th:first-child { width: 38%; }
+  .gb-table td { font-size: 14px; }
+  .gb-table thead th { font-size: 12px; }
+  .gb-next li { grid-template-columns: minmax(0, 1fr); }
+  .gb-korea { padding: 12px 14px 14px; }
+  #global-bonds-wrap .gb-korea .gb-question { font-size: 17px; }
+  #global-bonds-wrap a { display: inline-block; padding-block: 5px; }      /* 누르는 곳을 32px 가까이 */
+  #global-bonds-wrap .gb-more { padding: 8px 14px; }
+}
+@media (forced-colors: active) {
+  .gb-bar, .gb-key { forced-color-adjust: none; }
+}
