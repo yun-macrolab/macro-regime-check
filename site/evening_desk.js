@@ -390,7 +390,7 @@ window.EveningDesk = (() => {
       el("h2",{},label+" · "+(reception?"수신 미확인 · 마지막 자료":status)+(record.status==="failed"?"":withdrawals.length?" · 현재 게시 "+record.items.length+"건":" · 채택 "+record.items.length+"건")),
       el("p",{class:"feed-dates"},(reception?"확인된 마감 ":"최신 ")+cutoff.slice(0,10)+" 16:30 · 마지막 정상 "+(previous?previous.cutoff_kst.slice(0,10):record.status==="ok"?cutoff.slice(0,10):"미확인")),
       el("p",{class:"feed-receipt"},reception),
-      el("p",{},(feed.schema_version===2?"자동 심사":"이전 형식 · 심사 방식 미확인")+" · "+(reasons || (record.status==="failed"?"수집 완료 여부 미확인":record.status==="partial"?"일부 범위 미확인":"제한 사유 없음"))),
+      el("p",{},(feed.schema_version===2?"자동 심사":"이전 형식 · 심사 방식 미확인")+" · "+(reasons || (record.status==="failed"?"수집 완료 여부 미확인":record.status==="partial"?"일부 범위 미확인":record.aggregate?"제한 사유 없음":"제한 사유 미확인"))),
       el("p",{},record.status==="failed"?aggregateLine:record.aggregate?.held?"보류 "+record.aggregate.held+"건":record.status==="ok" && record.aggregate?.queried===0?"후보 없음":""),
       el("p",{},record.rejected_count?"형식 거부 "+record.rejected_count+"건":""),
       el("p",{},withdrawals.length?"철회 "+withdrawals.length+"건 · "+withdrawals.map(c=>correctionNames[c.reason]).join(" · "):""),

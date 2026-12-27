@@ -30,7 +30,7 @@ test('render zero, unknown v1 counts, partial, failure, automatic review and unr
   const malformed=structuredClone(wire);malformed.x.private='excluded';assert.match(render(validate(JSON.stringify(malformed))),/수신 형식 오류.*형식 거부 1건/);
   const old={schema_version:1,cutoff_kst:wire.cutoff_kst,x:{status:'ok',items:[]},foreign_press:{status:'partial',items:[]}};
   assert.match(render(old,'x',[],{},'공개 자료 미도착 — 마지막 확인본 유지'),/수신 미확인.*공개 자료 미도착/);
-  assert.match(render(old),/집계 미확인/);assert.doesNotMatch(render(old),/조회 0/);
+  assert.match(render(old),/집계 미확인/);assert.match(render(old),/제한 사유 미확인/);assert.doesNotMatch(render(old),/제한 사유 없음/);assert.doesNotMatch(render(old),/조회 0/);
   const press=example().x.items[0];press.claim_id='press-only';press.item.url='https://www.reuters.com/world/synthetic/';press.access='headline_only';press.item.claim='원문 미열람 — 공개 제목과 링크만 제공합니다.';
   wire.foreign_press={status:'partial',items:[press],aggregate:counts(1)};
   assert.match(render(validate(JSON.stringify(wire)),'foreign_press'),/기사 원문 미열람.*편집자 설명/);
