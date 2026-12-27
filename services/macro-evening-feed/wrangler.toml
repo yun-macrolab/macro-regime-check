@@ -1,0 +1,11 @@
+name = "macro-evening-feed"
+pages_build_output_dir = "public"
+compatibility_date = "2026-12-01"
+
+[vars]
+FEED_PUBLIC_KEY = "rZDOZDGsVJdcJY0vvniq/I0hjwafdCWaYj2jHbWklgI="
+
+[[d1_databases]]
+binding = "FEED_DB"
+database_name = "macro-evening-feed"
+database_id = "13e009db-4297-4fba-abeb-59bf61393ac8"

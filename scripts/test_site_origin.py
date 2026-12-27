@@ -50,6 +50,8 @@ WATCHED = (                                                # study/ 밖 파일�
 )
 
 ALLOW = {                                                  # 파일(site/ 기준) → 낱말 → 허용 횟수. 없는 파일 · 낱말은 0번
+    # 전용 수신부의 검증된 공개 GET 한 경로만. 인증정보 전송·브라우저 저장은 없다.
+    "evening_desk.js": {"fetch(": 1},
     # 2026-12-27 저녁판 출처 전환용 로컬 evening_desk.js 한 개. 인라인과 외부 호출 수는 그대로다.
     "index.html": {'rel="preconnect"': 2, "<script>": 2, "<script": 24, "fetch(": 1, "localStorage": 4, "location.": 2,
                    "createElement": 2},

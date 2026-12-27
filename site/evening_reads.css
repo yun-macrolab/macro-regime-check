@@ -1,4 +1,11 @@
 /* 저녁판의 목록, 외신 비교, 시점별 원고. 기존 다른 화면에는 적용하지 않는다. */
+.edition .public-feed {padding:20px;margin-bottom:24px;border:1px solid var(--rule);border-radius:10px;background:var(--panel);overflow-wrap:anywhere}
+#edition-reads .public-feed p {margin:8px 0}
+.public-feed details {padding:12px 0;border-top:1px solid var(--rule)}
+.public-feed summary {cursor:pointer;font-weight:600}
+.public-feed table {width:100%;table-layout:fixed;border-collapse:collapse}
+.public-feed :is(th,td) {padding:8px;border:1px solid var(--rule);vertical-align:top;text-align:left}
+.public-feed caption {text-align:left;font-weight:600;margin:12px 0}
 .edition:not(.tg-holder),.edition .side {min-width:0;color:var(--ink);font:15px/1.6 var(--f-text);word-break:keep-all;overflow-wrap:anywhere}
 .edition:not(.tg-holder) :is(h1,h2,h3,h4,p,dl,dd,ul,ol,table){margin:0}
 .edition:not(.tg-holder) :is(ul,ol){padding:0;list-style:none}
