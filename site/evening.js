@@ -454,6 +454,8 @@ window.Evening = (() => {
       .map(f => part(() => f(ctx, d)));
     const top = [d ? () => headBox(ctx, d, m.status) : null, ctx.hide.all ? null : () => editionNav(m.index, d ? d.date : "")].map(part);
     live.body.replaceChildren(...[...top, ...secs, open ? part(() => glossSection(ctx)) : null, part(() => about(ctx, m))].filter(Boolean));
+    try { if (open) window.EveningDesk?.telegram(live.body, d.date); }
+    catch (_) { /* 목록 기능이 없으면 판 전체를 그대로 읽는다. */ }
     if (!calm()) {                                                        // 판이 그려질 때 숫자가 한 번 깜박인다(움직임을 껐으면 하지 않는다)
       live.body.classList.add("eve-fresh");
       setTimeout(() => live.body.classList.remove("eve-fresh"), 1000);

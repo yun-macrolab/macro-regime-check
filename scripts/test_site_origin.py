@@ -50,7 +50,8 @@ WATCHED = (                                                # study/ 밖 파일�
 )
 
 ALLOW = {                                                  # 파일(site/ 기준) → 낱말 → 허용 횟수. 없는 파일 · 낱말은 0번
-    "index.html": {'rel="preconnect"': 2, "<script>": 2, "<script": 23, "fetch(": 1, "localStorage": 4, "location.": 2,
+    # 2026-12-27 저녁판 출처 전환용 로컬 evening_desk.js 한 개. 인라인과 외부 호출 수는 그대로다.
+    "index.html": {'rel="preconnect"': 2, "<script>": 2, "<script": 24, "fetch(": 1, "localStorage": 4, "location.": 2,
                    "createElement": 2},
     "charts.js": {"createElement": 2},
     "korea.js": {"createElement": 1},
@@ -273,6 +274,25 @@ def foreign_scripts(site):
 
 
 class SiteWordsTest(unittest.TestCase):
+    def test_evening_sources_use_one_local_script_and_paired_articles(self):
+        page = read(SITE, "index.html")
+        self.assertEqual(page.count('<script src="evening_desk.js"></script>'), 1)
+        self.assertIn('<link rel="stylesheet" href="evening_reads.css">', page)
+        self.assertIn("window.EveningDesk", read(SITE, "evening_desk.js"))
+        self.assertIn("window.EveningDesk?.telegram(", read(SITE, "evening.js"))
+        self.assertEqual(re.findall(r'data-source="(\w+)" href="#evening[^"]*"', page),
+                         ["telegram", "x", "press"])
+        topics = re.findall(r'href="#evening/x/([\w-]+)" data-topic="\1"', page)
+        self.assertTrue(topics)
+        self.assertEqual(len(set(topics)), len(topics))
+        self.assertEqual(topics, re.findall(r'<div data-article="([\w-]+)"', page))
+        self.assertTrue(set(re.findall(r'href="#evening/x/([\w-]+)"', page)) <= set(topics))
+        self.assertIn('href="#evening/global"', page)
+        stories = page.split('id="edition-reads"', 1)[1].split('id="global-bonds-wrap"', 1)[0]
+        self.assertNotIn("t.me/", stories)
+        for url in re.findall(r'href="([^"]+)"', stories):
+            self.assertTrue(url.startswith(("#evening/", "https://")), url)
+
     def test_no_banned_word_in_any_site_file(self):
         self.assertEqual(banned_hits(SITE), [], "금지 낱말(BANNED)이 화면 파일에 있다 — 글자는 텍스트로만 넣는다. 허용 표로는 풀지 않는다")
 
