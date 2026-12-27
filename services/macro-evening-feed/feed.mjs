@@ -1,4 +1,5 @@
 // Public exports only. Never log request bodies, signatures, or rejected fields.
+import {validateV2} from './editorial.mjs';
 export const MAX_BYTES = 32768;
 const handles = new Set('Reuters ReutersJapan business BloombergJapan NikkeiAsia FT WSJ WSJmarkets federalreserve NewYorkFed USTreasury BOJ_Japan Bank_of_Japan_e MOF_Japan TraderAlpha_ DrJStrategy Pyamatrade piyo_kabu_robo leveredmansion TipsWatch hattori0819 learning_fellow YieldDocket'.toLowerCase().split(' '));
 const press = new Set('www.reuters.com www.bloomberg.com www.ft.com www.wsj.com asia.nikkei.com www.nikkei.com www.euronews.com'.split(' '));
@@ -42,6 +43,7 @@ function item(value, kind, cutoff) {
 export function validate(raw, now = Date.now()) {
   if (new TextEncoder().encode(raw).length > MAX_BYTES) throw Error('size');
   const input = JSON.parse(raw);
+  if (input.schema_version === 2) return validateV2(input,now,validate);
   if (!keys(input,['schema_version','cutoff_kst','x','foreign_press']) || input.schema_version !== 1) throw Error('envelope');
   const cutoff = timestamp(input.cutoff_kst);
   if (!input.cutoff_kst.endsWith('T16:30:00+09:00') || cutoff > now) throw Error('cutoff');
@@ -64,6 +66,44 @@ export function validate(raw, now = Date.now()) {
     result[kind] = {status: rejected ? 'partial' : source.status,items,rejected_count:rejected};
   }
   return result;
+}
+export function validatePublic(value, now=Date.now()) {
+  if (!value || ![1,2].includes(value.schema_version)) throw Error('public_version');
+  const wire={schema_version:value.schema_version,cutoff_kst:value.cutoff_kst};
+  const notices={};
+  for (const kind of ['x','foreign_press']) {
+    const s=value[kind], max=kind==='x'?3:1;
+    if (!s || !Array.isArray(s.items) || !Number.isInteger(s.rejected_count || 0) || (s.rejected_count || 0)<0) throw Error('public_source');
+    notices[kind]=s.corrections || [];
+    if (!Array.isArray(notices[kind]) || notices[kind].length>max) throw Error('notices');
+    for (const n of notices[kind]) {
+      if (!keys(n,['action','recorded_kst','reason']) || !['replace','withdraw'].includes(n.action) || !['factual','timing','source','duplicate','editorial'].includes(n.reason) || timestamp(n.recorded_kst)<timestamp(value.cutoff_kst) || timestamp(n.recorded_kst)>now) throw Error('notice');
+    }
+    wire[kind]={status:s.status,items:s.items.map(entry=>{
+      if (!keys(entry,[...Object.keys(limits),...(value.schema_version===2?['editorial']:[])])) throw Error('public_item');
+      const item=Object.fromEntries(Object.keys(limits).map(k=>[k,entry[k]]));
+      return value.schema_version===2?{item,...entry.editorial}:item;
+    })};
+    if(value.schema_version===2) {
+      wire[kind].aggregate=s.aggregate===null?null:structuredClone(s.aggregate);
+      const withdrawn=notices[kind].filter(n=>n.action==='withdraw').length;
+      if(wire[kind].aggregate) {
+        // Validate the remaining items without changing the published review counts.
+        wire[kind].aggregate.adopted-=withdrawn;
+        wire[kind].aggregate.held+=withdrawn;
+        wire[kind].aggregate.reasons.format+=withdrawn;
+      }
+    }
+  }
+  const clean=validate(JSON.stringify(wire),now);
+  for(const kind of ['x','foreign_press']) {
+    if(clean[kind].items.length!==value[kind].items.length || clean[kind].status!==value[kind].status || clean[kind].rejected_count) throw Error('public_items');
+    clean[kind].rejected_count=value[kind].rejected_count || 0;
+    clean[kind].corrections=notices[kind];
+    if(value.schema_version===2) clean[kind].aggregate=value[kind].aggregate;
+  }
+  if(typeof value.received_at==='string' && Number.isFinite(Date.parse(value.received_at))) clean.received_at=value.received_at;
+  return clean;
 }
 export async function authenticate(request, raw, publicKey, now = Date.now()) {
   if (!publicKey) return false;

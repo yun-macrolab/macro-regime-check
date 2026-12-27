@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {validate,authenticate} from './feed.mjs';
 import worker from './worker.mjs';
+import {correction} from './corrections.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 const now=Date.parse('2026-12-27T18:00:00+09:00');
@@ -63,7 +64,7 @@ test('persistent SQL: retry, conflict, reverse delivery, failure and last good d
   const env={FEED_PUBLIC_KEY:Buffer.from(await crypto.subtle.exportKey('raw',pair.publicKey)).toString('base64'),FEED_DB:{
     prepare(sql) {
       const statement=db.prepare(sql);let args=[];
-      return {bind(...values){args=values;return this;},async run(){return statement.run(...args);},async first(){return statement.get(...args)||null;}};
+      return {bind(...values){args=values;return this;},async run(){return statement.run(...args);},async first(){return statement.get(...args)||null;},async all(){return {results:statement.all(...args)};}};
     }
   }};
   async function post(p,path='/v1/ingest') {
@@ -73,6 +74,7 @@ test('persistent SQL: retry, conflict, reverse delivery, failure and last good d
   }
   try {
     const initial=empty();initial.cutoff_kst='2020-01-02T16:30:00+09:00';
+    initial.x.items=[{...entry(),published_kst:'2020-01-02T15:00:00+09:00',event_date:'2020-01-01'}];
     assert.equal((await post(initial,'/v1/validate')).status,200);
     assert.equal(db.prepare('SELECT count(*) n FROM editions').get().n,0);
     assert.equal((await post(initial)).status,200);
@@ -81,8 +83,17 @@ test('persistent SQL: retry, conflict, reverse delivery, failure and last good d
     const conflict=structuredClone(initial);conflict.x.status='failed';assert.equal((await post(conflict)).status,409);
     const older=structuredClone(initial);older.cutoff_kst='2020-01-01T16:30:00+09:00';await post(older);
     const failed=structuredClone(initial);failed.cutoff_kst='2020-01-03T16:30:00+09:00';failed.x.status='failed';await post(failed);
-    const result=await (await worker.fetch(new Request('https://example.test/v1/public/latest'),env)).json();
+    const result=await (await worker.fetch(new Request('https://example.test/v1/public/latest?history=1'),env)).json();
     assert.equal(result.latest.cutoff_kst,failed.cutoff_kst);assert.equal(result.latest.x.status,'failed');
     assert.equal(result.last_good.x.cutoff_kst,initial.cutoff_kst);assert.equal(result.last_good.foreign_press,null);
+    db.exec('CREATE TABLE corrections (sequence INTEGER PRIMARY KEY,id TEXT UNIQUE,payload TEXT NOT NULL)');
+    const change=correction({id:'test-withdraw',sequence:1,target_cutoff:initial.cutoff_kst,source:'x',url:initial.x.items[0].url,action:'withdraw',replacement:null,recorded_kst:'2020-01-03T18:00:00+09:00',reason:'factual'},validate(JSON.stringify(initial)),1);
+    db.prepare('INSERT INTO corrections VALUES(?,?,?)').run(1,change.id,JSON.stringify(change));
+    assert.equal((await post(initial)).status,200);
+    const masked=await (await worker.fetch(new Request('https://example.test/v1/public/latest?history=1'),env)).json();
+    assert.equal(masked.last_good.x.items.length,0);
+    assert.equal(masked.last_good.x.corrections[0].action,'withdraw');
+    assert.equal(masked.history.find(e=>e.cutoff_kst===initial.cutoff_kst).x.items.length,0);
+    assert.equal(JSON.parse(db.prepare('SELECT payload FROM editions WHERE cutoff=?').get(initial.cutoff_kst).payload).x.items.length,1);
   } finally {db.close();}
 });

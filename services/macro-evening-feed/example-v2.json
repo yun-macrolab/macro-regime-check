@@ -1,0 +1,57 @@
+{
+  "schema_version": 2,
+  "cutoff_kst": "2026-12-27T16:30:00+09:00",
+  "x": {
+    "status": "ok",
+    "items": [
+      {
+        "item": {
+          "title": "공식 수치의 기간별 비교 · 합성 예시",
+          "source": "Reuters",
+          "url": "https://x.com/Reuters/status/2137065942021046272",
+          "published_kst": "2026-12-27T15:00:00+09:00",
+          "event_date": "2026-12-26",
+          "claim": "두 공식 수치의 차이를 대조한 합성 주장",
+          "evidence": "합성 검산: 예시 값 12에서 10을 빼면 2입니다. 실제 통계가 아닙니다.",
+          "evidence_url": "https://www.federalreserve.gov/releases/h41/20261224/",
+          "question": "다음 기간에도 같은 비교가 성립할까요?"
+        },
+        "review": {
+          "method": "automated",
+          "policy": "editorial-2",
+          "content_pass": true,
+          "publication_pass": true
+        },
+        "event_id": "synthetic-event",
+        "claim_id": "synthetic-comparison",
+        "evidence_published_kst": "2026-12-27T14:00:00+09:00",
+        "data_date": "2026-12-24",
+        "locator": "표 1 · 합성 행 · 12월 24일 기준",
+        "phase": "after_release",
+        "contribution": "new_calculation",
+        "access": "read",
+        "followup_of": null
+      }
+    ],
+    "aggregate": {
+      "queried": 1,
+      "reviewed": 1,
+      "adopted": 1,
+      "held": 0,
+      "reasons": {
+        "content": 0,
+        "access": 0,
+        "source": 0,
+        "timing": 0,
+        "duplicate": 0,
+        "format": 0
+      },
+      "verified": true
+    }
+  },
+  "foreign_press": {
+    "status": "partial",
+    "items": [],
+    "aggregate": null
+  }
+}
