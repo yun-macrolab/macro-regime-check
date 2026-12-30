@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "date": "2026-12-30",
-  "generated_at": "2026-12-30T02:46:59+00:00",
+  "generated_at": "2026-12-30T22:27:39+00:00",
   "notice": "공개 통계에 사전에 정한 규칙을 적용한 결과다. 투자 판단이나 권유가 아니다.",
   "attribution": [
     "Source: FRED®, Federal Reserve Bank of St. Louis (https://fred.stlouisfed.org/).",
@@ -106,7 +106,7 @@
           "derived": false,
           "computed": false,
           "value": null,
-          "asof": "2026-12-24"
+          "asof": "2026-12-29"
         },
         {
           "label": "12개월 저점 대비",
@@ -117,7 +117,7 @@
           "derived": false,
           "computed": true,
           "value": null,
-          "asof": "2026-12-24"
+          "asof": "2026-12-29"
         },
         {
           "label": "1990년 이후 분위(이 값 이하 비율)",
@@ -128,7 +128,7 @@
           "derived": false,
           "computed": true,
           "value": null,
-          "asof": "2026-12-24"
+          "asof": "2026-12-29"
         }
       ],
       "restricted_series": [
@@ -150,7 +150,7 @@
       "rule": "S&P500 일간 수익률과 미 10년 금리 일간 변화의 60영업일 상관이 126영업일 이상 계속 양(+)이면 충족",
       "status": "not_met",
       "scenario": "B",
-      "reading": "ρ60 +0.44, 양(+) 34영업일째(126일 미만)",
+      "reading": "ρ60 +0.44, 양(+) 35영업일째(126일 미만)",
       "observations": [
         {
           "label": "60영업일 상관",
@@ -161,8 +161,8 @@
           ],
           "derived": true,
           "computed": true,
-          "value": 0.438,
-          "asof": "2026-12-28"
+          "value": 0.437,
+          "asof": "2026-12-29"
         },
         {
           "label": "같은 부호 연속",
@@ -173,8 +173,8 @@
           ],
           "derived": true,
           "computed": true,
-          "value": 34,
-          "asof": "2026-12-28"
+          "value": 35,
+          "asof": "2026-12-29"
         }
       ],
       "restricted_series": [],
@@ -186,7 +186,7 @@
       "rule": "10년−2년 금리차가 0보다 작으면 충족",
       "status": "not_met",
       "scenario": "D",
-      "reading": "2s10s +0.22%p → 정상(역전 없음)",
+      "reading": "2s10s +0.23%p → 정상(역전 없음)",
       "observations": [
         {
           "label": "10년−2년",
@@ -196,8 +196,8 @@
           ],
           "derived": false,
           "computed": false,
-          "value": 0.22,
-          "asof": "2026-12-29"
+          "value": 0.23,
+          "asof": "2026-12-30"
         }
       ],
       "restricted_series": [],
@@ -209,7 +209,7 @@
       "rule": "10년 실질금리가 2% 미만이고 10년 BEI가 3개월 전보다 높으면 충족",
       "status": "not_met",
       "scenario": "C",
-      "reading": "10년 실질 2.87% · BEI 2.18%(3개월 -0.17) → 실질 2% 위 = C 반증",
+      "reading": "10년 실질 2.89% · BEI 2.16%(3개월 -0.20) → 실질 2% 위 = C 반증",
       "observations": [
         {
           "label": "10년 실질금리",
@@ -219,8 +219,8 @@
           ],
           "derived": false,
           "computed": false,
-          "value": 2.87,
-          "asof": "2026-12-28"
+          "value": 2.89,
+          "asof": "2026-12-29"
         },
         {
           "label": "10년 BEI",
@@ -230,8 +230,8 @@
           ],
           "derived": false,
           "computed": false,
-          "value": 2.18,
-          "asof": "2026-12-29"
+          "value": 2.16,
+          "asof": "2026-12-30"
         },
         {
           "label": "BEI 3개월 변화",
@@ -241,8 +241,8 @@
           ],
           "derived": false,
           "computed": true,
-          "value": -0.17,
-          "asof": "2026-12-29"
+          "value": -0.2,
+          "asof": "2026-12-30"
         }
       ],
       "restricted_series": [],
@@ -322,7 +322,7 @@
       "rule": "SOFR이 3개월 전보다 0.25%p 이상 높아지면 충족",
       "status": "met",
       "scenario": "A, D",
-      "reading": "SOFR 4.22% (3개월 +0.32) → 재상승 = 2021 빈티지 이자보상 재악화·PIK 증가",
+      "reading": "SOFR 4.21% (3개월 +0.33) → 재상승 = 2021 빈티지 이자보상 재악화·PIK 증가",
       "observations": [
         {
           "label": "SOFR",
@@ -332,8 +332,8 @@
           ],
           "derived": false,
           "computed": false,
-          "value": 4.22,
-          "asof": "2026-12-28"
+          "value": 4.21,
+          "asof": "2026-12-29"
         },
         {
           "label": "3개월 변화",
@@ -343,8 +343,8 @@
           ],
           "derived": false,
           "computed": true,
-          "value": 0.32,
-          "asof": "2026-12-28"
+          "value": 0.33,
+          "asof": "2026-12-29"
         }
       ],
       "restricted_series": [],
@@ -536,11 +536,11 @@
       "candidate": "B",
       "candidate_note": "사분면 판정",
       "sp_13w": "하락",
-      "sp_asof": "2026-12-28",
-      "y10_13w_bp": -20.0,
-      "y10_asof": "2026-12-28",
-      "rho60": 0.438,
-      "rho60_run_days": 34,
+      "sp_asof": "2026-12-29",
+      "y10_13w_bp": -19.0,
+      "y10_asof": "2026-12-29",
+      "rho60": 0.437,
+      "rho60_run_days": 35,
       "rho60_alert": false,
       "core_cpi_lt3": "Y",
       "core_cpi_yoy": 2.927,
@@ -551,8 +551,8 @@
         "auto_on": 0
       },
       "lines": [
-        "국면 후보 B (사분면 판정) · S&P 500 13주 하락 · 미 10년 13주 -20bp",
-        "ρ60 +0.44 (34일 연속)",
+        "국면 후보 B (사분면 판정) · S&P 500 13주 하락 · 미 10년 13주 -19bp",
+        "ρ60 +0.44 (35일 연속)",
         "근원 CPI<3% Y (근원 CPI 2.93% · 근원 PCE 3.41% — D1/D2 갈림은 근원 PCE 기준)",
         "전환 경계 자동 트리거 0/2 (t2 OFF · t4 OFF; t1·t3 수동, 넷 중 둘 이상이면 ON)"
       ]
@@ -828,8 +828,8 @@
       "label": "Baa−10년 스프레드",
       "owner": "Moody's",
       "url": "https://fred.stlouisfed.org/series/BAA10Y",
-      "last": "2026-12-24",
-      "age_days": 6,
+      "last": "2026-12-29",
+      "age_days": 1,
       "fetched": "net",
       "stale": false,
       "display": "value",
@@ -841,8 +841,8 @@
       "label": "HY OAS",
       "owner": "ICE Data Indices",
       "url": "https://fred.stlouisfed.org/series/BAMLH0A0HYM2",
-      "last": "2026-12-28",
-      "age_days": 2,
+      "last": "2026-12-29",
+      "age_days": 1,
       "fetched": "net",
       "stale": false,
       "display": "status_only",
@@ -854,8 +854,8 @@
       "label": "IG OAS",
       "owner": "ICE Data Indices",
       "url": "https://fred.stlouisfed.org/series/BAMLC0A0CM",
-      "last": "2026-12-28",
-      "age_days": 2,
+      "last": "2026-12-29",
+      "age_days": 1,
       "fetched": "net",
       "stale": false,
       "display": "status_only",
@@ -867,8 +867,8 @@
       "label": "S&P500",
       "owner": "S&P Dow Jones Indices",
       "url": "https://fred.stlouisfed.org/series/SP500",
-      "last": "2026-12-28",
-      "age_days": 2,
+      "last": "2026-12-29",
+      "age_days": 1,
       "fetched": "net",
       "stale": false,
       "display": "status_only",
@@ -880,8 +880,8 @@
       "label": "미 10년",
       "owner": "FRB",
       "url": "https://fred.stlouisfed.org/series/DGS10",
-      "last": "2026-12-28",
-      "age_days": 2,
+      "last": "2026-12-29",
+      "age_days": 1,
       "fetched": "net",
       "stale": false,
       "display": "value",
@@ -893,8 +893,8 @@
       "label": "10년−2년",
       "owner": "FRB St. Louis",
       "url": "https://fred.stlouisfed.org/series/T10Y2Y",
-      "last": "2026-12-29",
-      "age_days": 1,
+      "last": "2026-12-30",
+      "age_days": 0,
       "fetched": "net",
       "stale": false,
       "display": "value",
@@ -906,8 +906,8 @@
       "label": "10년 실질",
       "owner": "FRB",
       "url": "https://fred.stlouisfed.org/series/DFII10",
-      "last": "2026-12-28",
-      "age_days": 2,
+      "last": "2026-12-29",
+      "age_days": 1,
       "fetched": "net",
       "stale": false,
       "display": "value",
@@ -919,8 +919,8 @@
       "label": "10년 BEI",
       "owner": "FRB St. Louis",
       "url": "https://fred.stlouisfed.org/series/T10YIE",
-      "last": "2026-12-29",
-      "age_days": 1,
+      "last": "2026-12-30",
+      "age_days": 0,
       "fetched": "net",
       "stale": false,
       "display": "value",
@@ -958,8 +958,8 @@
       "label": "SOFR",
       "owner": "FRBNY",
       "url": "https://fred.stlouisfed.org/series/SOFR",
-      "last": "2026-12-28",
-      "age_days": 2,
+      "last": "2026-12-29",
+      "age_days": 1,
       "fetched": "net",
       "stale": false,
       "display": "value",

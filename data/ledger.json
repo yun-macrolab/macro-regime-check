@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-30T02:47:00+00:00",
+  "generated_at": "2026-12-30T22:27:39+00:00",
   "notice": "규칙이 바뀐 날 뒤의 금리 변화를 정해 둔 방법(평가 약속)으로 적은 측정 기록이다. 예측이 아니고 투자 판단이나 권유가 아니다.",
   "protocol": {
     "version": 1,
@@ -54,11 +54,11 @@
     "date": "2026-12-30",
     "window": {
       "from": "2021-12-31",
-      "to": "2026-12-29"
+      "to": "2026-12-30"
     },
     "last": {
-      "dgs10": "2026-12-28",
-      "t10y2y": "2026-12-29",
+      "dgs10": "2026-12-29",
+      "t10y2y": "2026-12-30",
       "tp": "2026-12-24"
     },
     "baseline": {
@@ -1538,14 +1538,14 @@
             "4": {
               "dgs10": {
                 "state": "pending",
-                "start": null,
+                "start": "2026-12-29",
                 "end": null,
                 "change_bp": null,
                 "demeaned_bp": null
               },
               "t10y2y": {
                 "state": "pending",
-                "start": "2026-12-29",
+                "start": "2026-12-30",
                 "end": null,
                 "change_bp": null,
                 "demeaned_bp": null
@@ -1561,14 +1561,14 @@
             "13": {
               "dgs10": {
                 "state": "pending",
-                "start": null,
+                "start": "2026-12-29",
                 "end": null,
                 "change_bp": null,
                 "demeaned_bp": null
               },
               "t10y2y": {
                 "state": "pending",
-                "start": "2026-12-29",
+                "start": "2026-12-30",
                 "end": null,
                 "change_bp": null,
                 "demeaned_bp": null
