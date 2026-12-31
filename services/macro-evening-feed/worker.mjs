@@ -1,5 +1,7 @@
 import {MAX_BYTES, validate, authenticate} from './feed.mjs';
 import {overlay} from './corrections.mjs';
+import {validateForReview} from './validation-diagnostics.mjs';
+import {enqueueValidation} from './private-validation.mjs';
 const origin = 'https://yun-macrolab.github.io';
 function response(body, status=200) {
   return new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'X-Content-Type-Options':'nosniff'}});
@@ -14,8 +16,25 @@ export function legacyResponse(value) {
   for(const kind of ['x','foreign_press']) if(latest[kind].corrections?.some(n=>n.action==='withdraw') && !latest[kind].items.length) latest[kind].status='partial';
   return {latest,last_good:Object.fromEntries(['x','foreign_press'].map(k=>[k,source(value.last_good[k])])),revision:value.revision || 0};
 }
+// This internal response builder has no transport, credentials or DB access.
+// The only route calling it is the authenticated validation branch below.
+export function reviewResponse(raw, sink, now) {
+  let clean;
+  try {
+    const text=new TextDecoder('utf-8',{fatal:true}).decode(raw);
+    clean=validateForReview(text,now ?? Date.now(),sink);
+  } catch { return response({error:'invalid_export'},422); }
+  return response({state:'validated_only',result:clean});
+}
+// Only the post-auth validation branch calls this sink. Never pass it the request.
 export default {
-  async fetch(request,env) {
+  fetch(request,env,context) {
+    return createWorker(summary=>enqueueValidation(summary,env.FEED_DB,context)).fetch(request,env);
+  }
+};
+export function createWorker(sink) {
+  return {fetch};
+  async function fetch(request,env) {
     const path = new URL(request.url).pathname;
     try {
       if (request.method === 'GET' && path === '/v1/public/latest') {
@@ -63,10 +82,10 @@ export default {
       const raw=new Uint8Array(size); let offset=0;
       for (const chunk of chunks) { raw.set(chunk,offset); offset+=chunk.length; }
       if (!await authenticate(request,raw,env.FEED_PUBLIC_KEY)) return response({error:'authentication'},401);
+      if (path === '/v1/validate') return reviewResponse(raw,sink);
       let clean;
       try { clean=validate(new TextDecoder('utf-8',{fatal:true}).decode(raw)); }
       catch { return response({error:'invalid_export'},422); }
-      if (path === '/v1/validate') return response({state:'validated_only',result:clean});
       const payload=JSON.stringify(clean);
       await env.FEED_DB.prepare('CREATE TABLE IF NOT EXISTS editions (cutoff TEXT PRIMARY KEY, payload TEXT NOT NULL, received_at TEXT NOT NULL)').run();
       // Unique cutoff makes retries immutable, including concurrent requests.
@@ -77,4 +96,4 @@ export default {
       return response({state:'stored',cutoff_kst:clean.cutoff_kst});
     } catch { return response({error:'unavailable'},503); }
   }
-};
+}

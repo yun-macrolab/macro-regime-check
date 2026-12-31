@@ -41,9 +41,14 @@ function item(value, kind, cutoff) {
   return Object.fromEntries(Object.keys(limits).map(k => [k,value[k]]));
 }
 export function validate(raw, now = Date.now()) {
+  return validateWire(raw,now);
+}
+// The browser exports only validate/validatePublic. Neither accepts a collector.
+// Only the internal v2 probe uses the last argument, for its one v1 item.
+export function validateWire(raw, now=Date.now(), issues, probe) {
   if (new TextEncoder().encode(raw).length > MAX_BYTES) throw Error('size');
   const input = JSON.parse(raw);
-  if (input.schema_version === 2) return validateV2(input,now,validate);
+  if (input.schema_version === 2) return validateV2(input,now,validateWire,issues);
   if (!keys(input,['schema_version','cutoff_kst','x','foreign_press']) || input.schema_version !== 1) throw Error('envelope');
   const cutoff = timestamp(input.cutoff_kst);
   if (!input.cutoff_kst.endsWith('T16:30:00+09:00') || cutoff > now) throw Error('cutoff');
@@ -61,7 +66,11 @@ export function validate(raw, now = Date.now()) {
         const clean = item(entry,kind,cutoff);
         if (seen.has(clean.url)) throw Error('duplicate');
         seen.add(clean.url); items.push(clean);
-      } catch { rejected++; }
+      } catch (error) {
+        rejected++;
+        if (probe) probe.code=['fields','text','date','window','event','link','source','duplicate']
+          .find(code=>code===error?.message) || 'unknown';
+      }
     }
     result[kind] = {status: rejected ? 'partial' : source.status,items,rejected_count:rejected};
   }

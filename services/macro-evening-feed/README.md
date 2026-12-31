@@ -22,6 +22,22 @@ Malformed envelopes return 422 without storage. A malformed source cannot discar
 
 On first authenticated ingest the service creates the table described by `schema.sql`. A unique cutoff prevents replacement: identical validated contents are idempotent; changed contents return 409. Older arrivals remain historical and do not replace the latest cutoff. Failure records preserve previous `ok` editions independently per source. GET supplies both latest and last-good records with their original dates. Before the first ingest, an uninitialized database returns 503; the site retains its approved static baseline and explicitly reports failed retrieval. After initialization, an empty database returns 404.
 
+## Private validation diagnostics
+
+Only an authenticated v2 validation that produces a valid envelope queues a private diagnostic. The existing D1 binding stores a single bounded row per validation. There is no HTTP reader. An operator with existing access to the dedicated D1 console can use this read-only query.
+
+```sql
+SELECT minute_kst, x_input, x_passed, x_rejected, x_1, x_2, x_3,
+       press_input, press_passed, press_rejected, press_1
+FROM v2_validation_recent ORDER BY minute_kst DESC LIMIT 10
+```
+
+Time comes from D1 at minute precision. Each source counts submitted candidates. Item slots are one-based and contain a fixed stage and reason for the first failed check, or null. For a source or aggregate failure, the first slot holds the source-wide reason, and passed and rejected are null because no item checks ran. A malformed source also has unknown input size. The public rejection sentinel stays at one. Sender-reported collection failure with a valid empty list has zero receiver rejections.
+
+The view expires entries after 24 hours. Each successful private write removes expired rows and limits the table to the newest 64 in the same D1 batch. Physical cleanup waits for the next authenticated v2 validation during inactivity. [D1 backup retention](https://developers.cloudflare.com/d1/reference/time-travel/) is independent. No per-request identifier, user data, payload, URL, authentication data, exception or arbitrary text is stored. Public reads and ingestion never invoke this collector.
+
+Collection uses the request execution context in the background. Missing diagnostics can mean a failed or interrupted write. Always compare the existing authenticated response and keep the sender's zero-rejection gate. Diagnostics do not prove ingestion, delivery, or the cause of an earlier run. To roll back, restore the previous correction-aware release. Leave editions and the correction ledger untouched.
+
 ## Checks and deployment
 
 Run `node --test services/macro-evening-feed/feed.test.mjs` (Node with `node:sqlite`) and the repository's full `python -X utf8 scripts/run_checks.py`. Tests generate only ephemeral signing keys and synthetic cases in memory. They are not production seeds.

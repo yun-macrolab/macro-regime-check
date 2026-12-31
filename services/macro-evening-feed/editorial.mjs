@@ -43,36 +43,65 @@ export function aggregate(value, count) {
       Object.values(value.reasons).reduce((a,b)=>a+b,0)!==value.held) throw Error('reasons');
   return value;
 }
-export function validateV2(input, now, validateV1) {
+// Only constants can leave the validator. Never copy error text or input values.
+const rejectionCodes = {
+  source:['source'],
+  aggregate:['aggregate','aggregate_required','reasons'],
+  editorial:['fields','review','identity','time','future_event','post_time','evidence',
+    'data_date','phase','contribution','access','unread','followup','moving_evidence'],
+  item:['item','size'],
+  duplicate:['duplicate']
+};
+function issue(issues, kind, stage, index, error, probe, input) {
+  if (!issues) return;
+  try {
+    const code=probe?.code || rejectionCodes[stage].find(value=>value===error?.message) || 'unknown';
+    issues.push({kind,stage,index,code,input});
+  } catch { /* Optional diagnostics must never change validation. */ }
+}
+export function validateV2(input, now, validateV1, issues) {
   if (!exact(input,'schema_version cutoff_kst x foreign_press') || input.schema_version!==2) throw Error('envelope');
   const base=validateV1(JSON.stringify({schema_version:1,cutoff_kst:input.cutoff_kst,x:{status:'ok',items:[]},foreign_press:{status:'ok',items:[]}}),now);
   const seen=new Set();
   for (const [kind,max] of [['x',3],['foreign_press',1]]) {
     const s=input[kind];
+    let sourceStage='source';
     try {
       if (!exact(s,'status items aggregate') || !['ok','partial','failed'].includes(s.status) || !Array.isArray(s.items) || s.items.length>max || (s.status==='failed' && s.items.length)) throw Error('source');
+      sourceStage='aggregate';
       const counts=s.aggregate===null ? null : aggregate(s.aggregate,s.items.length);
       if (s.status==='ok' && !counts) throw Error('aggregate_required');
+      sourceStage='source';
       const items=[]; let rejected=0;
-      for (const candidate of s.items) {
+      for (const [index,candidate] of s.items.entries()) {
+        const inner=issues ? {code:null} : undefined;
+        let stage='editorial';
         try {
           editorial(candidate,kind,Date.parse(input.cutoff_kst));
+          stage='item';
           const probe={schema_version:1,cutoff_kst:input.cutoff_kst,x:{status:'ok',items:[]},foreign_press:{status:'ok',items:[]}};
           probe[kind].items=[candidate.item];
-          const clean=validateV1(JSON.stringify(probe),now)[kind].items[0];
+          const clean=validateV1(JSON.stringify(probe),now,undefined,inner)[kind].items[0];
           if (!clean) throw Error('item');
+          stage='duplicate';
           const duplicate=clean.evidence_url+'|'+candidate.claim_id;
           const sameClaim=clean.evidence_url+'|'+clean.claim.normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
           if (seen.has(duplicate) || seen.has(sameClaim) || seen.has(clean.url)) throw Error('duplicate');
           seen.add(duplicate); seen.add(sameClaim); seen.add(clean.url);
           items.push({...clean,editorial:Object.fromEntries(Object.entries(candidate).filter(([k])=>k!=='item'))});
-        } catch { rejected++; }
+        } catch (error) {
+          rejected++;
+          issue(issues,kind,stage,index,error,inner);
+        }
       }
       if (counts) {
         counts.adopted-=rejected; counts.held+=rejected; counts.reasons.format+=rejected;
       }
       base[kind]={status:rejected?'partial':s.status,items,rejected_count:rejected,aggregate:counts};
-    } catch { base[kind]={status:'failed',items:[],rejected_count:1,aggregate:null}; }
+    } catch (error) {
+      base[kind]={status:'failed',items:[],rejected_count:1,aggregate:null};
+      issue(issues,kind,sourceStage,null,error,null,sourceStage==='aggregate' ? s.items.length : null);
+    }
   }
   base.schema_version=2;
   return base;

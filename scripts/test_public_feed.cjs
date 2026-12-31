@@ -32,7 +32,7 @@ test('embedded browser validator is reproducibly generated from the receiver', (
   assert.ok(fs.readFileSync(path.join(root,'site/evening_desk.js'),'utf8').startsWith(expected));
 });
 test('public feed service regression suite', () => {
-  const result = spawnSync(process.execPath, ['--test', 'services/macro-evening-feed/feed.test.mjs', 'services/macro-evening-feed/editorial.test.mjs'], {
+  const result = spawnSync(process.execPath, ['--test', 'services/macro-evening-feed/feed.test.mjs', 'services/macro-evening-feed/editorial.test.mjs', 'services/macro-evening-feed/validation-diagnostics.test.mjs', 'services/macro-evening-feed/private-validation.test.mjs'], {
     cwd: path.resolve(__dirname, '..'), encoding: 'utf8', timeout: 60000,
     env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'NODE_TEST_CONTEXT'))
   });

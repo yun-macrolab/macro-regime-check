@@ -11,6 +11,7 @@ import {execFileSync} from 'node:child_process';
 import {legacyResponse as projectLegacy} from '../services/macro-evening-feed/worker.mjs';
 import worker from '../services/macro-evening-feed/worker.mjs';
 import {example} from '../services/macro-evening-feed/fixtures.mjs';
+import {checkValidation} from '../services/macro-evening-feed/sender-preflight.mjs';
 const {Miniflare,convertV4MiniflareOptions}=await import(pathToFileURL(process.argv[2]).href);
 const temporary=mkdtempSync(join(tmpdir(),'feed-local-d1-'));
 const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("local only")}}',compatibilityDate:'2026-12-01',d1Databases:{FEED_DB:'synthetic-feed'},resourcePersistencePath:temporary,telemetry:{enabled:false},cf:false}));
@@ -19,16 +20,60 @@ try {
   await db.exec(readFileSync(new URL('../services/macro-evening-feed/schema.sql',import.meta.url),'utf8').replace(/^--.*$/gm,'').replace(/\r?\n/g,' '));
   const pair=await crypto.subtle.generateKey('Ed25519',true,['sign','verify']);
   const env={FEED_DB:db,FEED_PUBLIC_KEY:Buffer.from(await crypto.subtle.exportKey('raw',pair.publicKey)).toString('base64')};
-  async function post(p) {
-    const raw=JSON.stringify(p), t=String(Math.floor(Date.now()/1000));
-    const sig=Buffer.from(await crypto.subtle.sign('Ed25519',pair.privateKey,Buffer.from(`macro-evening-feed:v1\nPOST\n/v1/ingest\n${t}\n${raw}`))).toString('base64');
-    return worker.fetch(new Request('http://local.test/v1/ingest',{method:'POST',body:raw,headers:{'Content-Type':'application/json','X-Feed-Timestamp':t,'X-Feed-Signature':sig}}),env);
+  const jobs=[];
+  const context={waitUntil(p){jobs.push(p);}};
+  const drained=()=>Promise.all(jobs.splice(0));
+  async function post(p,path='/v1/ingest',signedPath=path,age=0) {
+    const raw=JSON.stringify(p), t=String(Math.floor(Date.now()/1000)-age);
+    const sig=Buffer.from(await crypto.subtle.sign('Ed25519',pair.privateKey,Buffer.from(`macro-evening-feed:v1\nPOST\n${signedPath}\n${t}\n${raw}`))).toString('base64');
+    return worker.fetch(new Request('http://local.test'+path,{method:'POST',body:raw,headers:{'Content-Type':'application/json','X-Feed-Timestamp':t,'X-Feed-Signature':sig}}),env,context);
   }
   const v1={schema_version:1,cutoff_kst:'2026-12-17T16:30:00+09:00',x:{status:'ok',items:[]},foreign_press:{status:'partial',items:[]}};
   assert.equal((await post(v1)).status,200);
   const v2=example();v2.cutoff_kst='2026-12-26T16:30:00+09:00';const candidate=v2.x.items[0];candidate.item.published_kst='2026-12-26T15:00:00+09:00';candidate.evidence_published_kst='2026-12-26T14:00:00+09:00';candidate.item.url='https://x.com/Reuters/status/'+((BigInt(Date.parse(candidate.item.published_kst))-1288834974657n)<<22n);assert.equal((await post(v2)).status,200);
   const get=async()=>{const r=await worker.fetch(new Request('http://local.test/v1/public/latest?history=1'),env);assert.equal(r.status,200);return r.json();};
   let result=await get();assert.equal(result.latest.schema_version,2);assert.equal(result.history[0].schema_version,1);
+  // In-memory signed requests only. No production origin, signing key or real data.
+  const route='/v1/validate';
+  const before=JSON.stringify(result);
+  const editions=()=>db.prepare('SELECT cutoff,payload,received_at FROM editions ORDER BY cutoff').all();
+  const saved=JSON.stringify((await editions()).results);
+  const valid=example(),timing=example(),badSource=example(),badCounts=example();
+  timing.x.items[0].item.published_kst='2026-12-27T15:00:01+09:00';
+  badSource.x.status='failed';
+  badCounts.x.aggregate.held=1;
+  assert.equal((await post(valid,route,'/v1/ingest')).status,401);
+  assert.equal((await post(valid,route,route,360)).status,401);
+  assert.equal((await post({...valid,unexpected:true},route)).status,422);
+  assert.equal((await post(v1,route)).status,200);
+  assert.equal(jobs.length,0);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name LIKE 'v2_validation_%'").first()).n,0);
+  const samples=[valid,timing,badSource,badCounts];
+  const responses=await Promise.all(samples.map(p=>post(p,route)));
+  for(const [index,r] of responses.entries()) {
+    assert.equal(r.status,200);
+    const raw=JSON.stringify(samples[index]),reply=await r.json();
+    assert.equal(JSON.stringify(reply),JSON.stringify({state:'validated_only',result:validate(raw)}));
+    if (!index) assert.equal(new TextDecoder().decode(checkValidation(raw,200,reply)),raw);
+    else assert.throws(()=>checkValidation(raw,200,reply),/validation_rejected/);
+  }
+  assert.equal(jobs.length,4);await drained();
+  const readPrivate=async()=> (await db.prepare('SELECT * FROM v2_validation_recent').all()).results;
+  const privateRows=await readPrivate();
+  assert.equal(privateRows.length,4);
+  assert.deepEqual(privateRows.map(r=>r.x_1 ?? '').sort(),['','aggregate.aggregate','editorial.post_time','source.source']);
+  assert.equal(privateRows.find(r=>r.x_1===null).x_passed,1);
+  assert.equal(privateRows.find(r=>r.x_1==='editorial.post_time').x_rejected,1);
+  assert.equal(privateRows.find(r=>r.x_1==='source.source').x_rejected,null);
+  assert.equal(privateRows.find(r=>r.x_1==='aggregate.aggregate').x_passed,null);
+  assert.doesNotMatch(JSON.stringify(privateRows),/synthetic|https|Reuters|claim|signature|author|evidence_url/i);
+  assert.equal(JSON.stringify(await get()),before);
+  assert.equal(JSON.stringify((await editions()).results),saved);
+  await db.prepare('UPDATE v2_validation_events SET received_minute=unixepoch()/60-1440').run();
+  assert.equal((await readPrivate()).length,0);
+  assert.equal((await post(timing,route)).status,200);await drained();
+  assert.equal((await db.prepare('SELECT count(*) n FROM v2_validation_events').first()).n,1);
+  assert.equal(JSON.stringify(await get()),before);
   const original=JSON.parse((await db.prepare('SELECT payload FROM editions WHERE cutoff=?').bind(v2.cutoff_kst).first()).payload), ledger=[];
   for (const action of ['replace','withdraw','restore','withdraw-again']) {
     const replacement=structuredClone(v2.x.items[0]);replacement.item.evidence='로컬 에뮬레이터 합성 정정';
@@ -80,5 +125,8 @@ try {
   ctx.fetch=async()=>Response.json(largeLegacy);await vm.runInContext('feed.cutoff_kst="2000-01-01T16:30:00+09:00";nextFeedRead=0;readFeed()',ctx);assert.equal(vm.runInContext('feed.x.items.length',ctx),3);
   console.log('Nonempty legacy bytes: '+Buffer.byteLength(JSON.stringify(largeLegacy)));
   console.log('Response bytes: legacy='+legacyBytes+' expanded='+expandedBytes);
-  console.log('PASS: official local D1; v1 history, v2 ingest, correction, withdrawal, SQL replay/order, latest/last-good and immutable retransmission');
+  assert.equal(jobs.length,0);
+  assert.equal((await readPrivate()).length,1);
+  console.log('PASS: official local D1, signed v2 validation, auth isolation, concurrent writes, expiry and unchanged public editions');
+  console.log('PASS: v1 history, v2 ingest, correction, withdrawal, SQL replay/order, latest/last-good and immutable retransmission');
 } finally {await mf.dispose();rmSync(temporary,{recursive:true});}
