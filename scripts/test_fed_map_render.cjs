@@ -2,7 +2,7 @@
 // 3D는 켜지 않는다(THREE를 주지 않는다): 3D를 못 켜는 기기에서도 건물 단추와 카드가 돌아야 한다는 약속을 그대로 시험하는 셈이다.
 // 발언은 지어낸 것이다. 실행: node --test scripts/test_fed_map_render.cjs
 // 보는 것: 3D를 못 켤 때의 안내와 평면 지도 링크 · 건물 13곳의 단추 · 19명 × 모든 해의 투표권 · 조건 · 성향 · 초안 · 판단 보류 ·
-// 걸어온 길의 개수와 모자란 것의 안내 · 나라 밖 이력이 빠짐없이 알려진 곳인지 · 최근 발언(최신 · 전언 · 앞날 것은 빼기) ·
+// 걸어온 길의 개수 · 차례와 모자란 것의 안내 · 나라 밖 이력이 빠짐없이 알려진 곳인지 · 최근 발언(최신 · 전언 · 앞날 것은 빼기) ·
 // 발언 파일이 깨지거나 없거나 출처가 끊겼을 때 '없음'이라고 하지 않는지 · 주소의 #키.
 // 건물 모양 · 이름표 겹침 · 속도는 여기서 볼 수 없다 — 그건 브라우저로 확인한다.
 const { test } = require('node:test');
@@ -93,6 +93,20 @@ test('걸어온 길 — 이력이 빠지지 않고, 그리지 않은 것을 카�
     assert.ok(p.journey.length > 0 && card.includes(`걸어온 길 ${p.journey.length}곳`), p.key);
     if (p.journey.some(j => !j.from && !j.to)) assert.match(card, /연도 미상 \d+곳/, p.key);
     if (doubt) assert.ok(card.includes(`확인 전 ${doubt}곳`), p.key);
+  }
+});
+
+test('걸어온 길 — 곳마다 번호 · 이름 · 연도가 차례로 있고, 발언과 투표권은 건물 보기로 돌아가야 나온다', async () => {
+  const { $, open } = await boot(file(DATA.people.map((p, i) => remark(p.key, '2027-01-12', { id: String(i).padStart(12, '0') }))));
+  for (const p of DATA.people) {
+    assert.ok(open(p).includes('최근 발언'), p.key); button($('card'), '걸어온 길').click();
+    const rows = all($('card'), n => n.tag === 'li');
+    assert.equal(rows.length, p.journey.length, p.key);
+    rows.forEach((n, i) => assert.ok(/^\d+/.exec(n.textContent)[0].startsWith(String(i + 1)) && / |~|\d{4}|연도 미상/.test(n.children.at(-1).textContent), `${p.key} ${i}`));
+    assert.deepEqual(rows.map(n => n.kids[2]).sort(), p.journey.map(j => j.org_ko).sort(), p.key);
+    assert.ok(!/최근 발언|투표권/.test($('card').textContent), p.key);
+    assert.equal($('card').textContent.includes('초안(사람이 확인하기 전)'), p.review !== 'approved', p.key);
+    button($('card'), '건물 보기').click(); assert.ok($('card').textContent.includes('최근 발언'), p.key);
   }
 });
 

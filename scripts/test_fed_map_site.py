@@ -3,7 +3,7 @@
 
   껍데기   머리 · CSP가 인물 페이지와 글자까지 같다 · 싣는 것은 글꼴뿐 · 자료 → three.js → 그리기 순 · 인물 페이지와 서로 잇는다
   표시     '참고 — 예측 아님 · 초안 · 단순화한 모형'이 보인다 · 비공개 쪽 낱말과 견본의 검사용 코드가 없다 · 그림 파일이 없다
-  건물     13곳의 번호가 이사회(0)와 지구 번호에 하나씩 · 윤곽이 그 도시에 있고 높이가 말이 되는 범위 · 모형과 설명이 곳마다 있다
+  건물     걸어온 길의 종류마다 작은 건물이 있다 · 13곳의 번호가 이사회(0)와 지구 번호에 하나씩 · 윤곽이 그 도시에 있고 높이가 말이 되는 범위 · 모형과 설명이 곳마다 있다
   발언     파일 검사(RM · rm* · checkRemarks)가 people.js와 글자까지 같다 — 한쪽만 고치면 여기서 떨어진다
   고지     THIRD_PARTY_NOTICES.md의 three.js(MIT) · OpenStreetMap(ODbL) · 화면의 출처 줄 · README의 테스트 수
 화면이 도는지는 scripts/test_fed_map_render.cjs가, 건물 모양과 속도는 브라우저로 본다.
@@ -114,6 +114,15 @@ class BuildingTest(unittest.TestCase):
         look = self.js[self.js.index("const LOOK = {"):]
         for n in range(13):
             self.assertRegex(look, rf"(?m)(?:^\s*|[{{,]\s*){n}(?:\(|: )", f"모형 {n}")
+
+    def test_every_kind_of_step_has_its_small_building(self):
+        kinds = set(re.findall(r"(\w+): \[", re.search(r"const KIND = \{(.*?)\};", self.js).group(1)))
+        used = {j["kind"] for p in self.people["people"] for j in p["journey"]}
+        self.assertLessEqual(used, kinds, "새 종류가 생기면 fed-map.js의 KIND와 SMALL에 더한다")
+        body = self.js[self.js.index("const SMALL = {"):self.js.index("const smallOf = ")]
+        small = set(re.findall(r"^    (\w+)\(k\) \{", body, re.M))
+        self.assertEqual(small, (kinds - {"fed"}) | {"home"})          # 연준 자리는 그 건물을 줄여 쓴다
+        self.assertIn("작은 건물은 실제 모습이 아니라 종류를 나타낸다", self.js)
 
     def test_outlines_lie_in_their_city_and_heights_are_sane(self):
         place = {d["n"]: (d["lat"], d["lon"]) for d in self.people["districts"]}
