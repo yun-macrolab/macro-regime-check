@@ -7,6 +7,8 @@
   - 과거 기록: HEAD와 모든 ref(브랜치·태그·노트)에서 닿는 커밋·태그·트리·파일 전부 — 지운 파일, 고친 줄, 옛 이름,
     병합에서만 생긴 파일, 트리 항목 이름, git replace로 가린 원래 커밋까지.
     커밋·태그 머리 전체(작성자·커미터·태거, 서명 태그 병합의 mergetag 등)와 메시지 포함
+    빼는 것 하나(2027-01-01, 운영자 결정): refs/orca/ — Orca 앱이 이 PC에만 남기는 작업 체크포인트. 주소가 noreply가 아니라
+    push를 늘 막았다. push 가드(prepush_guard.py)가 main만 올리게 하므로 공개되지 않는다. 가지·태그에서도 닿는 커밋은 그대로 본다
   - ref 이름, 커밋·태그 이메일(GitHub noreply와 noreply@anthropic.com만 허용 — 뒤의 것은 Claude Code가 만든 커밋, 2026-10-14)
 검사어: 로컬은 저장소 루트의 .blind_patterns(git 제외), CI는 환경변수 BLIND_PATTERNS(GitHub Secret).
   검사어를 이 파일에 쓰지 않는다 — 쓰면 이 파일이 공개되면서 그 자체가 노출된다.
@@ -39,6 +41,8 @@ STAMP = re.compile(r"(<[^>\n]*>) -?\d+ [+-]\d{4}$")
 U_ESCAPE = re.compile(re.escape(BS) + r"u([0-9a-fA-F]{4})")
 INVISIBLE = {"Cf", "Cc", "Zl", "Zp", "Cs"}   # 서식(폭 없는 공백·BOM)·제어·줄/문단 구분·서로게이트
 RAW_ENCODINGS = ("cp949", "utf-16-le", "utf-16-be")
+LOCAL_REFS = "refs/orca/"                                   # 공개되지 않는 로컬 기록(위 머리말) — 여기서만 닿는 것은 보지 않는다
+ALL_REFS = (f"--exclude={LOCAL_REFS}*", "--all")            # --exclude는 바로 뒤의 --all에 걸린다(차례를 바꾸지 않는다)
 PHOTO_PATH = re.compile(r"site/photos/[a-z0-9-]+\.jpg$")    # 사진 사본(2026-11-16) — 글자 검사 대신 바이트 검사
 
 
@@ -211,7 +215,7 @@ def check_worktree(rep, root):
 def list_objects():
     """검사할 객체 {sha: 경로}. HEAD와 모든 ref에서 닿는 객체 + 스테이징된 파일. 경로는 git이 고른 대표 이름 하나."""
     objs = {}
-    for line in decode_path(git("rev-list", "--all", "--objects")).split("\n"):
+    for line in decode_path(git("rev-list", *ALL_REFS, "--objects")).split("\n"):
         sha, _, path = line.partition(" ")
         if sha:
             objs.setdefault(sha, path)
@@ -225,7 +229,7 @@ def list_objects():
 
 def history_paths():
     """커밋마다 바뀐 전체 경로 — 옛 이름(--no-renames), 병합에서 생긴 경로(-m), 첫 커밋(--root) 포함."""
-    out = git("log", "--all", "-m", "--root", "--no-renames", "--name-only", "-z", "--format=")
+    out = git("log", *ALL_REFS, "-m", "--root", "--no-renames", "--name-only", "-z", "--format=")
     return [p.strip("\n") for p in decode_path(out).split("\0") if p.strip("\n")]
 
 
@@ -275,7 +279,7 @@ def check_blob(rep, sha, path, data):
 
 def check_history(rep):
     """과거 기록 전체. 반환: (검사한 객체 수, 커밋 수)."""
-    refs = [r for r in decode_path(git("for-each-ref", "--format=%(refname)")).split("\n") if r]
+    refs = [r for r in decode_path(git("for-each-ref", "--format=%(refname)")).split("\n") if r and not r.startswith(LOCAL_REFS)]
     if any(rep.has(r) for r in refs):
         rep.found.append("ref(브랜치·태그) 이름에 검사어가 있다")
     objs = list_objects()

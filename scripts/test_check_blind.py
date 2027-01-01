@@ -344,6 +344,40 @@ class CheckBlindTest(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertNoLeak(out)
 
+    # --- Orca 체크포인트(refs/orca/) — 이 PC에만 있는 기록이라 뺀다(2027-01-01) ---
+    def orca_ref(self, ref):
+        """검사어가 든 파일·메시지와 noreply가 아닌 주소를 가진 커밋을 ref 하나에서만 닿게 둔다."""
+        self.git("checkout", "-q", "-b", "side")
+        self.commit_file("o.txt", "secretword\n", "secretword",
+                         GIT_AUTHOR_EMAIL="app@orca.local", GIT_COMMITTER_EMAIL="app@orca.local")
+        self.git("update-ref", ref, "side")
+        self.git("checkout", "-q", "main")
+        self.git("branch", "-q", "-D", "side")
+
+    def test_orca_checkpoint_is_not_checked(self):
+        self.orca_ref("refs/orca/checkpoints/aa/turn-secretword")
+        rc, out = self.run_check()
+        self.assertEqual(rc, 0, out)
+
+    def test_ref_that_only_looks_like_orca_is_checked(self):
+        for ref in ("refs/orca-old/aa", "refs/heads/orca/aa", "refs/tags/refs/orca/aa"):
+            with self.subTest(ref=ref):
+                self.orca_ref(ref)
+                rc, out = self.run_check()
+                self.assertEqual(rc, 1, out)
+                self.assertIn("noreply가 아닌", out)
+                self.assertNoLeak(out)
+                self.git("update-ref", "-d", ref)
+
+    def test_commit_shared_by_orca_and_branch_is_checked(self):
+        # 체크포인트가 가리켜도 가지에서 닿으면 공개될 기록이다
+        self.commit_file("s.txt", "secretword\n", "leak")
+        self.commit_file("s.txt", "clean\n", "fix")
+        self.git("update-ref", "refs/orca/checkpoints/aa/turn-1", "HEAD")
+        rc, out = self.run_check()
+        self.assertEqual(rc, 1, out)
+        self.assertNoLeak(out)
+
     def test_file_added_only_in_merge_found(self):
         self.git("checkout", "-q", "-b", "side")
         self.commit_file("s.txt", "side\n", "side")
