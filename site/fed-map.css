@@ -1,0 +1,32 @@
+/* 연준 입체 지도 — 건물이 주인공, 글은 누를 때만 */
+:root { color-scheme: dark; --panel: rgba(9, 13, 19, .88); --rule: #2b3440; --ink: #f0ece3; --ink-2: #c9c8c2; --dim: #9aa4ae; --amber: #ffb04a; --blue: #7cc0ff; --f: "IBM Plex Sans KR", "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+* { box-sizing: border-box; } [hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: #0b1420; overflow: hidden; }
+body { color: var(--ink); font: 400 14px/1.55 var(--f); word-break: keep-all; overflow-wrap: anywhere; -webkit-text-size-adjust: 100%; }
+a { color: var(--blue); text-underline-offset: 3px; }
+button { font: inherit; font-size: 13px; color: var(--ink-2); background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 5px 11px; min-height: 34px; cursor: pointer; }
+button:hover { border-color: var(--amber); } button[aria-pressed=true] { color: #17110a; background: var(--amber); border-color: var(--amber); font-weight: 600; }
+:focus-visible { outline: 2px solid #f6d200; outline-offset: 2px; }
+#stage { position: fixed; inset: 0; } #c { display: block; width: 100%; height: 100%; touch-action: none; } #labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+header { position: fixed; z-index: 3; left: 20px; right: 20px; top: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; pointer-events: none; } header > * { pointer-events: auto; }
+.osm { margin-right: 10px; } .back { font-size: 13px; text-decoration: none; color: var(--ink-2); background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 5px 11px; min-height: 34px; } .back:hover { border-color: var(--amber); }
+h1 { font-size: 20px; margin: 0; letter-spacing: -.01em; text-shadow: 0 1px 8px #0009; } .tag { font-size: 12px; color: var(--amber); border: 1px solid #6b5130; border-radius: 4px; padding: 0 7px; margin-right: 6px; } .seg { display: flex; gap: 4px; }
+.lb { position: absolute; left: 0; top: 0; min-height: 0; padding: 2px 9px; font-size: 13px; line-height: 1.35; font-weight: 600; white-space: nowrap; color: #b9c2cb; background: rgba(8, 12, 18, .74); border-color: transparent; border-radius: 4px; pointer-events: auto; will-change: transform; }
+.lb small { font-size: 12px; font-weight: 400; margin-left: 5px; color: #97a2ad; } .lb.v { color: #ffe3ae; } .lb.v small { color: #d6c49f; } .lb.hide { visibility: hidden; } .lb.dot { font-weight: 400; font-size: 12px; color: var(--ink-2); cursor: default; pointer-events: none; }
+#card { position: fixed; z-index: 2; right: 20px; top: 66px; width: 312px; max-height: calc(100% - 150px); overflow: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 18px; backdrop-filter: blur(6px); }
+#card h2 { font-size: 19px; margin: 0; } #card p { margin: 4px 0; } #card .sub { color: var(--dim); font-size: 13px; } #card .warn, #lg-rm.warn { color: var(--amber); font-size: 13px; } #card hr { border: 0; border-top: 1px solid var(--rule); margin: 11px 0 9px; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; } .seven { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 12px; } .seven button { padding: 2px 8px; min-height: 30px; }
+.acts { display: flex; gap: 6px; margin-top: 12px; } .acts > * { flex: 1; text-align: center; } .acts a { font-size: 13px; color: var(--ink-2); text-decoration: none; border: 1px solid var(--rule); border-radius: 6px; padding: 6px 8px; } .acts a:hover { border-color: var(--amber); }
+footer { position: fixed; z-index: 2; left: 12px; bottom: 10px; padding: 3px 9px; background: rgba(8, 12, 18, .6); border-radius: 8px; max-width: min(760px, calc(100% - 40px)); font-size: 12.5px; color: var(--dim); text-shadow: 0 1px 4px #000a; } footer p { margin: 3px 0; } footer span { margin-right: 16px; } footer b { font-weight: 400; } footer button { min-height: 26px; padding: 1px 9px; font-size: 12px; }
+footer i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 6px; vertical-align: -1px; } footer i.lamp { border-radius: 50%; width: 8px; height: 8px; margin-left: 0; background: #ffd489; box-shadow: 0 0 7px #ffb04a; }
+#about { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 8px 13px; margin-top: 6px; text-shadow: none; } #about span { margin-right: 10px; white-space: nowrap; }
+#banks { display: none; } #no3d { position: absolute; inset: 30% 24px auto; text-align: center; } #say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; } #card h2:focus { outline: none; }
+.flat #banks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; position: fixed; inset: 42% 350px auto 20px; }
+@media (max-width: 760px) {
+  header { left: 12px; right: 12px; top: 10px; gap: 6px; } h1 { font-size: 17px; }
+  #stage { inset: 0 0 calc(106px + env(safe-area-inset-bottom, 0px)); }
+  #banks, .flat #banks { display: flex; position: fixed; inset: auto 0 calc(54px + env(safe-area-inset-bottom, 0px)); gap: 6px; overflow-x: auto; padding: 4px 12px; z-index: 2; } #banks button { flex: none; min-height: 44px; }
+  footer { left: 12px; right: 12px; bottom: calc(6px + env(safe-area-inset-bottom, 0px)); font-size: 11.5px; } footer span { margin-right: 8px; } footer button { min-height: 24px; }
+  #about { position: fixed; left: 12px; right: 12px; bottom: 110px; max-height: 50vh; overflow: auto; }
+  #card { left: 12px; right: 12px; width: auto; top: auto; bottom: calc(112px + env(safe-area-inset-bottom, 0px)); max-height: 40%; padding: 12px 14px; font-size: 13px; } .acts > * { min-height: 40px; display: grid; place-items: center; } .lb { font-size: 12px; }
+}

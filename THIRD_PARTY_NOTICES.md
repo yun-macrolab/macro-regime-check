@@ -36,3 +36,37 @@ SOFTWARE.
 - **뉴욕 연은 총재**(`williams`): 뉴욕 연은 누리집 총재 쪽의 'Download Photo'(서버 Last-Modified 2018-07-09). 뉴욕 연은 이용 약관(https://www.newyorkfed.org/privacy/termsofuse, 2023-06-09 판)은 사진을 Content에 넣고 "a non-exclusive license … to use, copy, and distribute Content for your personal or business purposes"와 "Modify and create derivative works"를 허락한다. 조건대로 정해진 출처 줄 "© 2018 Federal Reserve Bank of New York. Content from the New York Fed subject to the Terms of Use at newyorkfed.org."을 싣고, 이 사이트가 4:5로 잘라 크기를 줄인 사본이라고 적으며(뉴욕 연은이 고친 것으로 돌리지 않는다), 같은 조건보다 좁은 조건을 붙이지 않는다 — 이 사진은 위의 MIT가 아니라 뉴욕 연은 이용 약관을 따른다.
 - **그 밖**(`bowman`과 지구 연은 총재 11명 — `collins`·`paulson`·`hammack`·`barkin`·`venable`·`goolsbee`·`musalem`·`kashkari`·`schmid`·`logan`·`daly`): 연준 이사회 누리집의 이사 소개 쪽(보먼)·지구 쪽(federalreserve.gov/aboutthefed/federal-reserve-system-<지구>.htm)에 실린 공식 사진. 이용 허락을 확인하지 못했고, 운영자가 비상업적 이용에 출처를 밝혀 싣기로 했다(2026-11-16). 출처 줄에 기관과, 파일 안에 적힌 사진가(Britt Leckman · Daniel Lozada · Steve Niedorf · Gary Barber)를 밝힌다. 권리자가 원하지 않으면 내린다(README '연준 인물'의 사진 절). 보먼 이사 사진의 파일 안 표시("ALL RIGHTS RESERVED")는 이사회 고지의 'Unless otherwise indicated'에 걸려 공공 영역으로 보지 않는다.
 - 모든 사본은 크기를 줄이고(130×170 안, 일부는 4:5로 잘라) 파일 안의 메타데이터(EXIF·XMP·ICC·IPTC)를 뺀 JPEG이다.
+
+## three.js `site/vendor-three.js` — 연준 입체 지도(2027-01-01)
+
+[three.js](https://github.com/mrdoob/three.js) 0.188.0에서 이 사이트가 쓰는 것만 esbuild로 묶은 사본이다. 코드는 고치지 않았다(묶는 법은 [docs/fed-map.md](docs/fed-map.md)). 아래 MIT 라이선스를 따른다.
+
+```
+The MIT License
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+## OpenStreetMap 건물 윤곽 `site/fed-map-buildings.js` — 연준 입체 지도(2027-01-01)
+
+연준 이사회와 지역 연은 12곳의 건물 윤곽(`osm` · `ring` · `parts`)은 © OpenStreetMap contributors의 자료에서 뽑은 것이고 [Open Database License(ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/)을 따른다. 이 파일은 거기에 이 사이트가 높이(`h` · `hnote`)와 설명(`look`)을 더한 것으로, 파일 전체를 이 저장소의 MIT 라이선스가 아니라 같은 ODbL 1.0으로 내놓는다. 저작권 안내: https://www.openstreetmap.org/copyright
+
+높이의 대부분은 미국 지질조사국(USGS) 3D Elevation Program의 공개 라이다 자료(공공 영역)에서 이 사이트가 잰 값이다. 곳마다의 출처는 `hnote`와 [docs/fed-map.md](docs/fed-map.md)에 있다.

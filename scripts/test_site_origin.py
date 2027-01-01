@@ -62,6 +62,12 @@ ALLOW = {                                                  # 파일(site/ 기준
     # 저장은 점검 페이지와 같은 이름 둘(motion·keys)의 읽기·쓰기, 주소는 사람마다의 #키, 요소는 createElement·createElementNS,
     # 읽기는 같은 출처의 자동 분류 발언 파일 하나(data/people_remarks.json — 2026-11-04, CSP connect-src 'self')
     "people.js": {"localStorage": 4, "location.": 3, "createElement": 2, "fetch(": 1},
+    # 연준 입체 지도(2027-01-01) — 글꼴 미리 잇기 2 · 같은 폴더 스크립트 4(자료 둘 → three.js 묶음 → 그리기)
+    "fed-map.html": {'rel="preconnect"': 2, "<script": 4},
+    # 읽기는 인물 페이지와 같은 발언 파일 하나, 주소는 사람마다의 #키와 ?no3d, 저장 없음
+    "fed-map.js": {"fetch(": 1, "location.": 4, "createElement": 1},
+    # three.js 0.188.0에서 쓰는 것만 묶은 사본 — 그림판(canvas) 만들기 1 · 기기 이름 읽기(Oculus 브라우저인지) 1. 바깥 요청 · 저장 없음
+    "vendor-three.js": {"navigator.": 1, "createElement": 1},
     "people.css": {"url(": 1},                              # url(#hatch-unk) — 페이지 안 SVG 무늬, 바깥 요청 아님
 }
 

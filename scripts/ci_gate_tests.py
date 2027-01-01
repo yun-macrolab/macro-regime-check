@@ -51,7 +51,7 @@ CORE = (
 )
 # 나머지 — update 잡의 모듈을 import하지 않는 테스트
 REST = (
-    "test_fi_weekly.py", "test_glossary_site.py", "test_morning_dispatch.py", "test_notes_charts.py", "test_notes_site.py", "test_page_parse.py",
+    "test_fed_map_site.py", "test_fi_weekly.py", "test_glossary_site.py", "test_morning_dispatch.py", "test_notes_charts.py", "test_notes_site.py", "test_page_parse.py",
     "test_people_push.py", "test_people_site.py", "test_runbook.py", "test_site_origin.py", "test_site_static.py",
     "test_study_site.py",
 )
