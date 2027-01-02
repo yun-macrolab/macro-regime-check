@@ -6,7 +6,7 @@
   --amber: #ff9e1b; --ink: #e9e6df; --dim: #8f8f8f;
   --blue: #5ab1ff; --key: #f6d200; --go: #36d07f; --alert: #ff5449; --alert-bg: #2a0907;
   --f-text: "IBM Plex Sans KR", "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
-  --f-mono: "IBM Plex Mono", "D2Coding", "Cascadia Mono", "Consolas", "Menlo", monospace;
+  --f-mono: "IBM Plex Mono", "IBM Plex Sans KR", "D2Coding", "Cascadia Mono", "Consolas", "Menlo", monospace;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }

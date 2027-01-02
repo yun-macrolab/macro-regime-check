@@ -53,7 +53,8 @@ ALLOW = {                                                  # 파일(site/ 기준
     # 전용 수신부의 검증된 공개 GET 한 경로만. 인증정보 전송·브라우저 저장은 없다.
     "evening_desk.js": {"fetch(": 1},
     # 2026-12-27 저녁판 출처 전환용 로컬 evening_desk.js 한 개. 인라인과 외부 호출 수는 그대로다.
-    "index.html": {'rel="preconnect"': 2, "<script>": 2, "<script": 24, "fetch(": 1, "localStorage": 4, "location.": 2,
+    # 2027-01-02 첫 화면의 지도 입구 그림(같은 폴더의 fed-skyline.js — 글자로 된 선) 한 개를 더해 24 → 25.
+    "index.html": {'rel="preconnect"': 2, "<script>": 2, "<script": 25, "fetch(": 1, "localStorage": 4, "location.": 2,
                    "createElement": 2},
     "charts.js": {"createElement": 2},
     "korea.js": {"createElement": 1},

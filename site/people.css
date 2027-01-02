@@ -16,7 +16,7 @@
   --vhawk: #ff3b24; --lhawk: #ffb3a3; --ldove: #a9d4ff; --vdove: #3b8fea;   /* 성향 7단계(2026-11-16) — 강경 ↔ 온건 */
   --hawk-bg: #2a0f0b; --dove-bg: #0b1a2a; --usual-bg: #141413;
   --f-text: "IBM Plex Sans KR", "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
-  --f-mono: "IBM Plex Mono", "D2Coding", "SFMono-Regular", "Cascadia Mono", Consolas, Menlo, monospace;
+  --f-mono: "IBM Plex Mono", "IBM Plex Sans KR", "D2Coding", "SFMono-Regular", "Cascadia Mono", Consolas, Menlo, monospace;
   --head-h: 84px;
   --rail-w: 272px;
   --gut-l: max(16px, env(safe-area-inset-left, 0px));

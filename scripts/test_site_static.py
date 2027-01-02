@@ -171,6 +171,27 @@ class PageTest(unittest.TestCase):
         self.assertLess(self.page.index('<section id="changes-wrap"'), self.page.index('<div id="bridge"'))
         self.assertLess(self.page.index('<script src="ledger.js">'), self.page.index("applyView();"))
 
+    def test_first_screen_is_a_summary_with_a_door_to_the_map(self):
+        # 첫 화면 줄이기 · 지도 입구 · 한글 글꼴(2027-01-02). 동작은 test_ledger_render.cjs가 돌려 본다
+        for snippet in ('<div id="rules-brief" class="rules-brief" hidden></div>', '<div id="rule-toolbar" class="rule-toolbar">',
+                        '<button type="button" id="rules-open" class="rules-open" aria-expanded="false" aria-controls="rules" hidden>',
+                        '<section id="map-door" hidden aria-labelledby="map-door-title">', '<a class="map-door" href="fed-map.html">',
+                        '<script src="fed-skyline.js"></script>', 'getElementById("ktb-wrap").hidden = !(available.korea && activeView === "korea")'):
+            self.assertEqual(self.page.count(snippet), 1, snippet)
+        self.assertLess(self.page.index('<div id="bridge"'), self.page.index('<section id="map-door"'))
+        self.assertLess(self.page.index('<section id="map-door"'), self.page.index('<section id="snapshot-wrap"'))
+        # 그림은 숫자와 선 명령 글자뿐이다
+        art = read("site", "fed-skyline.js")
+        paths = re.findall(r'^  ([a-z]): "([^"]+)"', art, re.M)
+        self.assertEqual([k for k, _ in paths], ["b", "l", "g", "d", "a"])
+        for k, d in paths:
+            self.assertRegex(d, r"^[Mhvlz0-9 -]+$", k)
+            self.assertIn(f".sky-{k} {{ fill: #", self.css)
+        self.assertLess(len(art.encode()), 60_000)
+        # 고정폭 글꼴(IBM Plex Mono)에는 한글이 없다 — 바로 뒤에 한글 글꼴을 둔다
+        for name in (("site", "dashboard.css"), ("site", "people.css"), ("site", "study", "study.css")):
+            self.assertIn('--f-mono: "IBM Plex Mono", "IBM Plex Sans KR", ', read(*name), name)
+
     def test_lp_card_is_wired(self):
         # 판단 격자 L × P(2026-11-18) — 첫 화면에서만, '주제별 점검' 절 바로 앞의 절. 자료 파일 하나를 읽고, 그리기는 try 안에서 한 번,
         # 절은 처음에 숨어 있고 첫 화면에서만 열린다. 자료 파일은 꼬리말의 '원자료'에도 있다

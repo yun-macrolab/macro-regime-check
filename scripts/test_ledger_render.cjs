@@ -497,6 +497,39 @@ test('applyView opens the home box only on the home view and the ledger box only
  assert.deepEqual([seen('',{changes:false}).changes,seen('#ai',{changes:true}).changes,seen('#rates',{changes:true}).changes],[false,false,false]);
  assert.equal(seen('#ai',{ledger:false}).empty,false);
 });
+test('the first screen is a summary: one line per topic, cards on request, a door to the map (2027-01-02)',()=>{
+ const groups=PAGE.slice(PAGE.indexOf('const GROUPS = ['),PAGE.indexOf('];',PAGE.indexOf('const GROUPS = ['))+2);
+ const apply=braceBlock(PAGE,PAGE.indexOf('function applyView() {')),brief=braceBlock(PAGE,PAGE.indexOf('function renderBrief(p) {')),door=braceBlock(PAGE,PAGE.indexOf('function renderMapDoor() {'));
+ const nodes={};
+ const node=id=>nodes[id]||(nodes[id]=Object.assign(new El('div'),{id,dataset:{},removeAttribute(){}}));
+ for(const id of ['main','view-title','view-description','rule-count','summary'])nodes[id]={id,hidden:false,textContent:'',dataset:{},setAttribute(){},removeAttribute(){}};
+ const el=(tag,attrs,...kids)=>{const n=new El(tag);for(const [k,v] of Object.entries(attrs||{}))n.setAttribute(k,v);n.append(...kids);return n;};
+ const sc={location:{hash:''},window:{},el,svgEl:(tag,attrs,text)=>el(tag,attrs,...(text===undefined?[]:[String(text)])),document:{getElementById:node,querySelectorAll:()=>[],querySelector:()=>null}};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../site/fed-skyline.js'),'utf8'),sc);
+ const api=vm.runInNewContext('let activeView = "all", ruleState = "all", publicData = {rules:[]};\n'+
+  'const available = { korea: true, loaded: true };\n'+groups+'\n'+apply+'\n'+brief+'\n'+door+'\n({applyView,renderBrief,renderMapDoor})',sc);
+ const seen=hash=>{sc.location.hash=hash;api.applyView();return Object.fromEntries(['rules-brief','rules-open','rules','rule-toolbar','rule-count','map-door','ktb-wrap'].map(id=>[id,!nodes[id].hidden]));};
+ const home={'rules-brief':true,'rules-open':true,'rules':false,'rule-toolbar':false,'rule-count':false,'map-door':true,'ktb-wrap':false};
+ assert.deepEqual(seen(''),home);
+ assert.deepEqual(seen('#모르는 화면'),home);
+ node('rules-open').dataset.open='1';                                                                 // '카드 모두 펼치기'를 누른 뒤
+ assert.deepEqual(seen('#all'),{...home,'rules':true,'rule-toolbar':true,'rule-count':true});
+ delete node('rules-open').dataset.open;
+ for(const h of ['#rates','#inflation','#credit','#liquidity'])
+  assert.deepEqual(seen(h),{'rules-brief':false,'rules-open':false,'rules':true,'rule-toolbar':true,'rule-count':true,'map-door':false,'ktb-wrap':false},h);
+ assert.equal(seen('#korea')['ktb-wrap'],true);
+ // 주제마다 한 줄 — 규칙 수 · 충족한 규칙 이름. 모르는 상태는 판정 불가로 센다
+ const lines=()=>cls(nodes['rules-brief'],'brief').map(a=>[a.attrs.href,cls(a,'brief-state')[0].textContent]);
+ api.renderBrief({rules:[{key:'sofr',title:'가',status:'met'},{key:'reserves_multiplier',title:'나',status:'not_met'},{key:'ci_vs_ngdp',title:'다',status:'이상'},null]});
+ assert.deepEqual(lines(),[['#rates','규칙 0개 · 충족 0개'],['#inflation','규칙 0개 · 충족 0개'],['#credit','규칙 1개 · 충족 0개 · 판정 불가 1개'],['#liquidity','규칙 2개 · 충족 1개 — 가']]);
+ api.renderBrief(null);
+ assert.deepEqual(lines().map(x=>x[1]),Array(4).fill('판정 자료 없음'));
+ api.renderMapDoor();                                                                                   // 선이 요소로 들어간다(글자로 들어가면 빈 그림이 된다)
+ const paths=tags(nodes['map-door-art'],'path');
+ assert.deepEqual(paths.map(p=>p.attrs.class),['sky-b','sky-l','sky-g','sky-d','sky-a']);
+ assert.ok(paths.every(p=>p.attrs.d.startsWith('M')));
+ assert.equal(nodes['map-door-art'].textContent,'');
+});
 test('the command line goes to the ledger on its exact words only',()=>{
  const i=PAGE.indexOf('const VIEWS = ['),j=PAGE.indexOf('document.getElementById("cmd-form")',i);
  assert.ok(i>0&&j>i,'명령줄 부분을 찾지 못함');

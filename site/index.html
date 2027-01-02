@@ -35,14 +35,14 @@
       <label for="cmd" aria-hidden="true">&gt;</label>
       <input id="cmd" name="cmd" list="cmd-list" spellcheck="false" aria-label="화면 이동 명령"
              placeholder="화면 이름+Enter (예: 금리, AI)">
-      <datalist id="cmd-list"><option value="저녁판"><option value="해외 채권"><option value="외신 한 편"><option value="미국 국채 입찰"><option value="X"><option value="읽기 노트"><option value="전체"><option value="금리·커브"><option value="물가"><option value="신용·경기"><option value="유동성"><option value="한국 시장"><option value="한국 신용"><option value="수급·입찰"><option value="국채 수급·해외 보유"><option value="AI 투자"><option value="기록 장부"><option value="판단 연표"><option value="출처·갱신"><option value="용어 사전"></datalist>
+      <datalist id="cmd-list"><option value="저녁판"><option value="입체 지도"><option value="해외 채권"><option value="외신 한 편"><option value="미국 국채 입찰"><option value="X"><option value="읽기 노트"><option value="전체"><option value="금리·커브"><option value="물가"><option value="신용·경기"><option value="유동성"><option value="한국 시장"><option value="한국 신용"><option value="수급·입찰"><option value="국채 수급·해외 보유"><option value="AI 투자"><option value="기록 장부"><option value="판단 연표"><option value="출처·갱신"><option value="용어 사전"></datalist>
       <button type="submit">이동</button>
       <span id="cmd-msg" class="cmd-msg" role="status"></span>
     </form>
     <div class="clocks"><span>KST <time id="clock-kst">--:--:--</time></span><span class="since">갱신 뒤 <span id="since">--:--:--</span></span><span id="link-lamp" class="link-lamp" data-state="wait">수신 대기</span><button id="motion-toggle" type="button" class="motion-toggle" aria-label="움직임" aria-pressed="false">움직임</button><button id="keys-toggle" type="button" class="motion-toggle" aria-label="숫자 키 단축" aria-pressed="true">단축키</button></div>
   </div>
   <nav id="category-nav" aria-label="화면 선택">
-    <a href="#all" data-view="all" aria-current="page" aria-keyshortcuts="1"><kbd aria-hidden="true">1</kbd>전체<span>모아보기</span></a>
+    <a href="#all" data-view="all" aria-current="page" aria-keyshortcuts="1"><kbd aria-hidden="true">1</kbd>전체<span>요약</span></a>
     <a href="#rates" data-view="rates" aria-keyshortcuts="2"><kbd aria-hidden="true">2</kbd>금리·커브<span>3</span></a>
     <a href="#inflation" data-view="inflation" aria-keyshortcuts="3"><kbd aria-hidden="true">3</kbd>물가<span>3</span></a>
     <a href="#credit" data-view="credit" aria-keyshortcuts="4"><kbd aria-hidden="true">4</kbd>신용·경기<span>5</span></a>
@@ -90,6 +90,14 @@
       </div>
     </section>
   </div>
+
+  <!-- 연준 입체 지도로 가는 문(2027-01-02) — 첫 화면에서만. 그림은 fed-skyline.js, 없으면 글만 남는다 -->
+  <section id="map-door" hidden aria-labelledby="map-door-title">
+    <a class="map-door" href="fed-map.html">
+      <span id="map-door-art" class="map-door-art" aria-hidden="true"></span>
+      <span class="map-door-text"><strong id="map-door-title">연준 입체 지도</strong><span>이사회와 지역 연은 12곳을 실제 건물 모양으로 세웠습니다. 건물을 누르면 그곳 인물의 투표권 · 성향 · 최근 발언 · 걸어온 길이 나옵니다.</span><b aria-hidden="true">지도 열기 →</b></span>
+    </a>
+  </section>
 
   <section id="snapshot-wrap" hidden aria-labelledby="snapshot-title">
     <div class="section-heading"><h2 id="snapshot-title">주요 지표</h2><span>각 지표의 최근 관측값</span></div>
@@ -166,7 +174,10 @@
 
   <section id="rules-wrap" aria-labelledby="summary">
     <div class="section-heading"><h2 id="summary">주제별 점검</h2><p id="rule-count" class="muted" aria-live="polite"></p></div>
-    <div class="rule-toolbar"><label for="rule-filter">규칙 상태</label><select id="rule-filter"><option value="all">전체 상태</option><option value="met">충족</option><option value="not_met">미충족</option><option value="unknown">판정 불가</option></select><span>조건과 해석은 각 지표에서 확인하세요.</span></div>
+    <!-- 첫 화면에서는 주제마다 한 줄만(2027-01-02) — 카드는 각 주제 화면에 있고, 아래 단추로 여기서 모두 펼 수도 있다 -->
+    <div id="rules-brief" class="rules-brief" hidden></div>
+    <button type="button" id="rules-open" class="rules-open" aria-expanded="false" aria-controls="rules" hidden>카드 모두 펼치기</button>
+    <div id="rule-toolbar" class="rule-toolbar"><label for="rule-filter">규칙 상태</label><select id="rule-filter"><option value="all">전체 상태</option><option value="met">충족</option><option value="not_met">미충족</option><option value="unknown">판정 불가</option></select><span>조건과 해석은 각 지표에서 확인하세요.</span></div>
     <section id="regime-ref" class="regime-ref" hidden aria-labelledby="regime-ref-title"></section>
     <p id="charts-note-rules" class="muted" hidden></p>
     <div id="rules"></div>
@@ -411,6 +422,7 @@
 <script src="lp.js"></script>
 <script src="timeline.js"></script>
 <script src="glossary.js"></script>
+<script src="fed-skyline.js"></script>
 <script>
 "use strict";
 // 예약 실행: UTC 월~금 22:17(.github/workflows/daily.yml). 실제로는 2~5시간 뒤에 끝난다(2026-09-29~11-07 서른 번, 한 번은 5시간 14분) —
@@ -970,7 +982,7 @@ function guideDetails(g) {
 }
 // 읽는 법의 흐름도 바로 뒤 한 줄 — 수급 숫자(딜러 재고 · 해외 공적 수탁 · 재무부 TIC 해외 보유)는 금리·커브 묶음의 '미 국채 수급' 카드
 // (site/supply.js)에만 있다(2026-11-19 운영자 결정 '1번 카드로 꺼내고 TIC도 추가해' — 전엔 이 자리의 '수급 참고' 칸이었다). 카드가 그려진
-// 화면(전체·금리·커브 — 이 규칙 카드가 보이는 두 화면)이면 주소를 바꾸지 않고 그 카드 제목으로 내려간다.
+// 화면(금리·커브, 또는 카드를 펼친 첫 화면)이면 주소를 바꾸지 않고 그 카드 제목으로 내려간다.
 // 카드를 두지 못했으면(두 자료 파일 모두 없거나 깨짐) 링크 없이 '지금은 자료 없음'으로 바꾼다(2026-11-19 2차 검토 반영 — 전엔 없는 카드를
 // 가리키는 링크가 남았다). 규칙 카드가 자료보다 먼저 그려지므로 supplyCardDone이 그린 뒤에 고친다
 const SUPPLY_POINTER = ["흐름도에서 TFP로 가는 요인 가운데 둘(딜러 재고, 해외 공적 수요)의 숫자는 같은 묶음 아래 ",
@@ -1001,6 +1013,25 @@ function supplyCardDone(shown) {
   if (!supplyCardShown) for (const p of document.querySelectorAll(".supply-pointer")) fillSupplyPointer(p);
 }
 let activeView = "all", ruleState = "all", publicData = null;
+// 첫 화면의 주제별 한 줄(2027-01-02) — 규칙 수와 지금 충족한 규칙 이름. 공개본을 받지 못한 날에는 주제 설명만 남는다
+function renderBrief(p) {
+  const rules = p && Array.isArray(p.rules) ? p.rules.filter(r => r && typeof r === "object") : null;
+  document.getElementById("rules-brief").replaceChildren(...GROUPS.map(g => {
+    const mine = rules ? rules.filter(r => g.keys.includes(r.key)) : [], met = mine.filter(r => r.status === "met");
+    const unknown = mine.filter(r => !["met", "not_met"].includes(r.status)).length;
+    return el("a", { href: "#" + g.id, class: met.length ? "brief met" : "brief" },
+      el("strong", {}, g.title), el("span", { class: "brief-about" }, g.description),
+      el("span", { class: "brief-state" }, !rules ? "판정 자료 없음" : `규칙 ${mine.length}개 · 충족 ${met.length}개` + (unknown ? ` · 판정 불가 ${unknown}개` : "") +
+        (met.length ? ` — ${met.map(r => r.title).join(", ")}` : "")), el("b", { "aria-hidden": "true" }, "→"));
+  }));
+}
+// 연준 입체 지도 입구의 건물 그림 — 글자로 된 선(fed-skyline.js)만 SVG로 옮긴다
+function renderMapDoor() {
+  const s = window.FED_SKYLINE;
+  const art = svgEl("svg", { viewBox: `0 0 ${s.w} ${s.h}`, preserveAspectRatio: "xMidYMax slice", focusable: "false" });
+  art.append(...Object.entries(s.paths).map(([k, d]) => svgEl("path", { class: "sky-" + k, d })));
+  document.getElementById("map-door-art").replaceChildren(art);
+}
 const available = { overview: false, korea: false, snapshot: false, loaded: false, monitor: false, ai: false, regime: false,
   aiCredit: false, changes: false, timeline: false, ledger: false, lp: false, fiweekly: false };
 
@@ -1110,9 +1141,10 @@ function applyView() {
   document.getElementById("bridge").hidden = !home;
   document.getElementById("page-header").hidden = home || (!!edition && !globalBonds);
   const intro = document.getElementById("intro"); if (intro) intro.hidden = activeView !== "all";   // 첫 화면 안내
+  document.getElementById("map-door").hidden = activeView !== "all";
   document.getElementById("snapshot-wrap").hidden = !(available.snapshot && activeView === "all");
   document.getElementById("overview-wrap").hidden = !(available.overview && ["all","rates"].includes(activeView));
-  document.getElementById("ktb-wrap").hidden = !(available.korea && ["all","korea"].includes(activeView));
+  document.getElementById("ktb-wrap").hidden = !(available.korea && activeView === "korea");
   document.getElementById("korea-empty").hidden = activeView !== "korea" || available.korea || !available.loaded;
   document.getElementById("fiweekly-wrap").hidden = !(available.fiweekly && (activeView === "korea" || activeView.startsWith("korea-")));
   document.getElementById("ai-teaser").hidden = !(available.ai && activeView === "all");
@@ -1125,6 +1157,11 @@ function applyView() {
   document.getElementById("timeline-wrap").hidden = !(available.timeline && activeView === "ledger");
   document.getElementById("timeline-empty").hidden = activeView !== "ledger" || available.timeline || !available.loaded;
   document.getElementById("rules-wrap").hidden = !showRules;
+  // 첫 화면은 주제마다 한 줄로 시작한다 — '카드 모두 펼치기'를 누르면 전처럼 카드와 거르기가 이 자리에 나온다(저장하지 않는다)
+  const brief = activeView === "all" && !document.getElementById("rules-open").dataset.open;
+  document.getElementById("rules-brief").hidden = activeView !== "all";
+  document.getElementById("rules-open").hidden = activeView !== "all";
+  for (const id of ["rules", "rule-toolbar", "rule-count"]) document.getElementById(id).hidden = brief;
   document.getElementById("regime-ref").hidden = !(available.regime && activeView === "all");
   document.getElementById("lp-ref").hidden = !(available.lp && activeView === "all");
   document.getElementById("sources-wrap").hidden = activeView !== "sources";
@@ -1148,7 +1185,7 @@ function applyView() {
     section.hidden = !(anyRule || anyRef);
   });
   document.getElementById("rule-count").textContent = publicData ? `${shown}개 규칙 표시 / 전체 ${(publicData.rules || []).length}개` : "";
-  document.getElementById("empty-rules").hidden = !publicData || shown > 0;
+  document.getElementById("empty-rules").hidden = brief || !publicData || shown > 0;
   document.getElementById("summary").textContent = group ? "지표와 점검 조건" : "주제별 점검";
 }
 let switchTimer = 0;
@@ -1180,6 +1217,7 @@ let jumpTo = null;
 function go(text) {
   const q = String(text).trim().toLowerCase();
   if (!q) return false;
+  if (["지도", "입체 지도", "연준 지도"].includes(q)) { document.querySelector("a.map-door").click(); return true; }   // 다른 문서라 #이 아니라 입구 링크로
   jumpTo = ["연표", "판단 연표"].includes(q) ? ["timeline-title", "timeline-empty"] : null;
   // '해외 보유' · 'TIC' · '국채 수급' 등(2026-11-19) — 금리·커브 화면으로 간 뒤 '미 국채 수급' 카드 제목으로. 맨 '수급'은 전처럼 한국 수급·입찰
   const supply = ["tic", "해외 보유", "국채 수급", "미 국채 수급", "국채 수급·해외 보유", "딜러 재고"].includes(q);
@@ -1258,6 +1296,13 @@ document.addEventListener("keydown", ev => {
       /^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName)) return;
   if (ev.key === "/") { ev.preventDefault(); document.getElementById("cmd").focus(); }
   else if (/^[1-9]$/.test(ev.key)) go(ev.key);
+});
+document.getElementById("rules-open").addEventListener("click", ev => {
+  const btn = ev.currentTarget, open = !btn.dataset.open;
+  if (open) btn.dataset.open = "1"; else delete btn.dataset.open;
+  btn.setAttribute("aria-expanded", String(open));
+  btn.textContent = open ? "카드 접기" : "카드 모두 펼치기";
+  applyView();
 });
 document.getElementById("rule-filter").addEventListener("change", e => { ruleState = e.target.value; applyView(); });
 
@@ -1550,6 +1595,7 @@ function renderPublic(p, charts) {
 
 tick();
 applyView();
+try { renderMapDoor(); } catch (e) { /* 그림만 뺀다 — 글과 링크는 남는다 */ }
 // 용어 사전 — 자료 파일과 무관하게 바로 그린다. 깨져도 나머지 화면은 그대로
 try { window.Glossary?.render(document.getElementById("glossary-list")); } catch (e) { /* 용어 목록만 뺀다 */ }
 (async () => {
@@ -1653,6 +1699,7 @@ try { window.Glossary?.render(document.getElementById("glossary-list")); } catch
     document.getElementById("link-lamp").dataset.hold = "1";        // 시계가 이 표시를 다시 덮지 않게
   }
   } finally {
+    try { renderBrief(publicData); } catch (e) { /* 주제 한 줄만 뺀다 — 카드는 펼치기 단추로 */ }
     try { applyView(); } catch (e) { /* 화면 전환이 깨져도 boot → ready는 한다 */ }
     document.body.classList.replace("boot", "ready");               // 값이 들어오는 깜박임은 자료가 그려진 뒤 한 번
     setTimeout(() => document.body.classList.remove("ready"), 1800); // 표식을 떼어 첫 화면에 돌아올 때 다시 깜박이지 않게

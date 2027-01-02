@@ -13,7 +13,8 @@
   --fg: var(--ink); --muted: var(--dim); --line: var(--rule); --card: var(--black);
   --ch-1: #f4f4f4; --ch-2: #ff9e1b; --ch-3: #3ec6ff; --ch-ref: #808080; --ch-band-1: #e2574c; --ch-band-2: #9b87f5; --ch-th: var(--key); --ch-grid: #2e2e2e; --ch-axis: #6a6a6a;
   --f-text: "IBM Plex Sans KR", "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
-  --f-mono: "IBM Plex Mono", "D2Coding", "Cascadia Mono", "Consolas", "Menlo", monospace;
+  /* 둘째가 한글 몫이다(2027-01-02) — IBM Plex Mono에는 한글이 없어, 없으면 기기의 가는 고정폭 글꼴(굴림체 등)로 떨어진다 */
+  --f-mono: "IBM Plex Mono", "IBM Plex Sans KR", "D2Coding", "Cascadia Mono", "Consolas", "Menlo", monospace;
   --head-h: 86px;
   color-scheme: dark;
 }
@@ -241,6 +242,28 @@ table.fi-table td small.fi-chg { display: block; font: 500 11px var(--f-text); c
 .rule-toolbar label { color: var(--ink); font-weight: 500; }
 .rule-toolbar select { padding: 3px 8px; color: var(--amber); background: var(--black); border: 1px solid var(--rule); font: 500 12.5px var(--f-text); }
 .rule-group { margin: 0 0 20px; }
+/* 첫 화면의 주제별 한 줄과 펼치기 단추(2027-01-02) */
+.rules-brief { display: grid; gap: 1px; margin: 0 0 10px; background: var(--rule); border: 1px solid var(--rule); }
+.brief { display: grid; grid-template-columns: 7em minmax(0, 1fr) minmax(0, 1.1fr) auto; gap: 2px 14px; align-items: center; padding: 11px 12px; background: var(--panel); color: var(--ink); text-decoration: none; }
+.brief:hover, .brief:focus-visible { background: var(--bar); }
+.brief strong { font-weight: 600; }
+.brief-about { color: var(--dim); font-size: 12.5px; }
+.brief-state { font-size: 12.5px; }
+.brief.met .brief-state { color: var(--amber); }
+.brief b { color: var(--blue); font-weight: 500; }
+.rules-open { display: block; width: 100%; margin: 0 0 12px; padding: 9px 12px; font: 500 13px var(--f-text); color: var(--go); background: var(--black); border: 1px solid var(--go); cursor: pointer; }
+/* 연준 입체 지도 입구 — 건물 그림은 fed-skyline.js의 선. 좁은 화면에서는 가운데(보스턴 · 이사회)만 보이게 자른다 */
+.map-door { display: block; background: linear-gradient(#0b1420, #16283b); border: 1px solid var(--rule); color: var(--ink); text-decoration: none; }
+.map-door:hover, .map-door:focus-visible { border-color: var(--key); }
+.map-door-art { display: block; padding: 14px 14px 0; border-bottom: 1px solid #33414d; }
+.map-door-art:empty { display: none; }
+.map-door-art svg { display: block; width: 100%; height: clamp(120px, 10.5vw, 142px); }
+.map-door-art path { fill-rule: evenodd; }
+.sky-b { fill: #8d8577; } .sky-l { fill: #d8cfbe; } .sky-g { fill: #3d7f9c; } .sky-d { fill: #15191f; } .sky-a { fill: #ffb54d; }
+.map-door-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 9px 14px 11px; }
+.map-door-text strong { font-size: 16px; font-weight: 600; }
+.map-door-text > span { flex: 1 1 24em; font-size: 12.5px; color: #b9c3cc; }
+.map-door-text b { color: var(--key); font-weight: 600; }
 .group-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 0 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--rule); }
 .group-heading h3 { font-size: 14px; color: var(--key); }
 .group-heading p { margin: 0; font-size: 12px; color: var(--dim); }
@@ -554,6 +577,10 @@ main.switching > section:not([hidden]), main.switching > .bridge:not([hidden]) {
   .source-guide { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 720px) {
+  .brief { grid-template-columns: minmax(0, 1fr) auto; }
+  .brief-about { display: none; }
+  .brief-state { grid-column: 1; }
+  .brief b { grid-column: 2; grid-row: 1 / span 2; }
   :root { --head-h: 141px; }             /* 수신 표시 둘째 줄(18px)과 32px로 키운 머리 버튼까지 */
   .cmdbar { grid-template-columns: auto 1fr; gap: 8px 10px; padding: 8px 12px 6px; }
   .cmd { grid-column: 1 / -1; order: 3; padding-block: 1px; }       /* 32px 버튼이 들어가도 줄이 덜 두꺼워지게 */
@@ -599,6 +626,7 @@ main.switching > section:not([hidden]), main.switching > .bridge:not([hidden]) {
 }
 /* 터치 기기 — 숫자 키 단축 버튼과 숫자 표시를 뺀다(수신 표시·움직임 버튼·본문 바로 가기는 그대로). 버튼 줄은 한 칸 줄인다 */
 @media (hover: none) and (pointer: coarse) {
+  .source-link a, .section-heading a, .supply-jump-btn { display: inline-block; padding: 6px 0; }      /* 손가락으로 누르는 기기 — 출처 링크의 누르는 높이 24px 이상 */
   #keys-toggle, #category-nav kbd { display: none; }
   #category-nav a { padding-left: 9px; }
   .clocks { grid-template-columns: repeat(2, auto); }
