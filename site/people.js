@@ -85,7 +85,7 @@ function memberSince(p) {
 /* 연도 — 해마다 코드를 고치지 않고 자료에 새 해의 칸만 더한다. 자료 칸 이름 규칙(people-data.js 머리 주석 · test_people_site.py):
    사람마다 voter_<연도>(참/거짓) · dissents_<연도> · stance_start_<연도>, 자료 머리에 meetings_<연도> · events_<연도>.
    Y = 올해(보는 기기의 한국 날짜 todayKST의 해 — 투표권 표시). 경계는 한국 1월 1일 0시: 지구 총재 투표권은 1월 첫 회의가 아니라
-   1월 1일부터 한 해로 본다(운영자 이해 — FOMC Rules of Organization의 임기 시작일과 아직 대조하지 않음). 첫 회의는 1월 말이라 미국 날짜(14시간 늦음)와 어긋나도 장부의 칸은 같다.
+   1월 1일부터 한 해로 보인다(운영자 결정 — 연준 규칙의 임기 시작은 그해 첫 정례회의, FOMC 조직규칙 2조(b), 2027-01-02 대조. 자료 notes가 화면에서 그렇게 밝힌다). 첫 회의는 1월 말이라 미국 날짜(14시간 늦음)와 어긋나도 장부의 칸은 같다.
    MY = 장부의 해 — 올해 회의 칸(meetings_Y)이 있으면 올해, 아직 없으면 회의 칸이 있는 가장 늦은 해(1월에 새 칸을 넣기 전에도
    지난해 장부 · 반대표 · 연초 위치를 그해 이름으로 보인다). 회의 · 반대표 · 연초 위치 · 사건 · 장부의 투표권자는 MY, 지금의 투표권은 Y · Y+1 */
 const Y = +todayKST().slice(0, 4);
@@ -678,7 +678,7 @@ function renderFile(p, ropt) {
       el("span", { class: "badge-note", text: `운영자 분류 · ${voteWord(p)}` })),
     el("div", { class: "lean" }, el("span", { class: "lean-k", text: "위치 · 운영자 해석 (−2 비둘기 … +2 매파)" }),
       el("span", { class: "big", text: fmtS(p.stance_now) }),
-      el("span", { class: "from", text: num ? (typeof p[START] === "number" ? `연초 ${fmtS(p[START])}` : "") : `판단 불가 — ${MY} 금리 발언 없음` })),
+      el("span", { class: "from", text: num ? (typeof p[START] === "number" ? `연초 ${fmtS(p[START])}` : "") : "판단 불가 — 위치 눈금 미정" })),
     num ? el("div", {}, el("div", { class: "track", "aria-hidden": "true" },
       ...[-2, -1, 0, 1, 2].map(v => el("span", { style: `left:${pos(v)}` })),
       typeof p[START] === "number" ? el("i", { class: "then", style: `left:${pos(p[START])}` }) : null,
@@ -699,7 +699,8 @@ function renderFile(p, ropt) {
     el("span", { class: "glyph", "aria-hidden": "true", text: glyph }),
     el("div", { class: "bbody" }, el("h4", {}, title, el("small", { text: q })), el("ul", {}, li(arr))));
   const base = el("section", { id: "sec-base", "aria-labelledby": "h-base" },
-    el("div", { class: "sec-h" }, el("h3", { id: "h-base" }, el("span", { class: "no", text: "02" }), "기준선", el("span", { class: "tag", text: "운영자 정리 · " + reviewKo(reviewOf(p)) })),
+    el("div", { class: "sec-h" }, el("h3", { id: "h-base" }, el("span", { class: "no", text: "02" }), "기준선", el("span", { class: "tag", text: "운영자 정리 · " + reviewKo(reviewOf(p)) }),
+      p.asof ? el("span", { class: "tag", title: "이 사람 칸만의 기준일 — 머리의 기준일과 따로", text: "기준 " + p.asof }) : null),
       el("p", {}, el("span", { class: "wide", text: "새 발언은 주로 이 세 칸에 견준다 — 가운데 ‘평소’ 안이면 뉴스가 아니다 · 순서는 축과 같다: 비둘기 → 평소 → 매파 · "
         + "이 칸 밖의 운영자 정리(지금 입장 · 뉴스 아님 목록 · 반대표 기록)에 견준 발언은 그 줄을 ‘견준 항목’에 그대로 싣는다" }), el("span", { class: "narrow", text: "‘평소’ 안이면 뉴스 아님 · 위에서부터 비둘기 → 평소 → 매파(축 순서)" }))),
     el("div", { class: "base-axis", "aria-hidden": "true" }, el("span", { class: "d", text: "◀ 비둘기 쪽" }), el("span", { class: "u", text: "이 사람의 평소" }), el("span", { class: "h", text: "매파 쪽 ▶" })),
@@ -1370,7 +1371,7 @@ function buildSpectrum() {
   });
   if (nulls.length) {
     const n = $("spec-null");
-    n.append(el("span", { text: `판단 불가(${MY} 금리 발언 없음):` }));
+    n.append(el("span", { text: "판단 불가(위치 눈금 미정):" }));
     nulls.forEach(p => { const b = el("button", { class: "namebtn", type: "button", text: p.name_ko }); b.addEventListener("click", () => select(p.key, { push: true, scroll: true })); n.append(b); });
   }
   const sl = $("scale-labels");

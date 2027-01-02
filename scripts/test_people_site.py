@@ -408,8 +408,8 @@ class DataTest(unittest.TestCase):
     def test_watch_items_do_not_start_with_a_past_date(self):
         # '다음 확인'이 날짜(MM-DD)로 시작하면 그날은 기준일(asof)보다 앞이 아니다 — 지난 날을 '다음'이라 하지 않는다(2026-11-10 점검: 굴스비 11-02).
         # 해는 기준일에 가까운 쪽(그해 또는 다음 해 — 12월 기준일의 '01-10'은 다음 해)
-        asof = date.fromisoformat(self.data["asof"])
         for p in self.people:
+            asof = date.fromisoformat(p.get("asof") or self.data["asof"])      # 사람 칸의 기준일이 있으면 그것(2027-01-02~)
             m = re.match(r"(\d{2})-(\d{2})(?!\d)", p["watch"])
             if not m:
                 continue
@@ -490,6 +490,18 @@ class DataTest(unittest.TestCase):
             for d in p["dissents_2026"]:
                 self.assertRegex(d["date"], DATE)
                 self.assertIn(d["side"], SIDES, k)
+
+    def test_person_asof_is_newer_than_the_page(self):
+        # 몇 사람만 고친 날은 머리의 asof를 옮기지 않고 그 사람 칸에 asof를 적는다(2027-01-02 — 안 고친 사람까지 새 자료로 보이지 않게)
+        for p in self.people:
+            if "asof" in p:
+                self.assertRegex(p["asof"], DATE, p["key"])
+                self.assertGreater(p["asof"], self.data["asof"], p["key"])
+        self.assertIn('p.asof ? el("span", { class: "tag"', read("people.js"))
+
+    def test_an_unscaled_person_is_not_called_silent(self):
+        # 위치 눈금이 없는 까닭은 사람마다 다르다 — 화면이 '금리 발언 없음'이라 못박지 않는다(2027-01-02: 데일리는 11월에 금리를 여러 번 말했다)
+        self.assertNotIn("금리 발언 없음", read("people.js"))
 
     def test_sources_are_https_links(self):
         for p in self.people:

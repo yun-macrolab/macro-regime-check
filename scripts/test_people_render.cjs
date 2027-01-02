@@ -443,6 +443,9 @@ test('the year comes from the Korean date: voter_<year> and meetings_<year>, and
   const RAW = (() => { const s = { window: {} }; vm.runInNewContext(DATA_JS, s); return s.window.PEOPLE_DATA; })();   // 지금 자료 그대로
   const D = (() => { const s = { window: {} }; vm.runInNewContext(DATA_JS, s); pinDec(s.window.PEOPLE_DATA); return s.window.PEOPLE_DATA; })();
   const count = y => D.people.filter(p => p['voter_' + y]).length;
+  // 교대하는 사람 수는 자료에서 센다 — 2027년에 받는 쪽은 넷이 아니라 셋(애틀랜타는 임시 총재라 표가 없다, 2027-01-02)
+  const gone = (a, b) => D.people.filter(p => p['voter_' + a] && !p['voter_' + b]).length;
+  const SWAP = [`2027년에 투표권을 내려놓는 ${gone(2026, 2027)}명`, `2027년에 투표권을 받는 ${gone(2027, 2026)}명`];
   assert.equal(D.people.find(p => p.key === 'barkin').voter_2026, false);                       // 이 검사가 기대는 자료(바킨 2027 교대)
   assert.equal(D.people.find(p => p.key === 'barkin').voter_2027, true);
   assert.ok(!('voter_2028' in D.people[0]) && !('meetings_2027' in D));                          // D는 옮기기 전으로 되돌린 사본
@@ -456,7 +459,7 @@ test('the year comes from the Korean date: voter_<year> and meetings_<year>, and
   assert.equal(txt(mid, 'ledger-year'), '2026');
   assert.match(txt(mid, 'status'), new RegExp(`2026 투표 ${count(2026)}`));
   assert.match(railHead(mid), /19명 · 26\/27 투표$/);
-  assert.deepEqual(swapHeads(mid), ['2027년에 투표권을 내려놓는 4명', '2027년에 투표권을 받는 4명']);
+  assert.deepEqual(swapHeads(mid), SWAP);
   assert.ok(ledgerNames(mid).includes('miran'));                                                  // 2026 장부의 명단 밖 위원
 
   // ② 2026-12-10 — 그 해 마지막 회의가 지났고 다음 해 일정이 없다. 다음 해 칸을 넣으면 그 회의를 센다
@@ -478,7 +481,7 @@ test('the year comes from the Korean date: voter_<year> and meetings_<year>, and
   const held26 = D.meetings_2026.filter(m => m.vote).length;                                      // 회의·반대표는 장부의 해(2026)라 그 해를 붙인다 — 올해(2027) 숫자와 섞이지 않게
   assert.match(txt(y27, 'status'), new RegExp(`2026 회의 ${held26}/${D.meetings_2026.length}2026 반대표 \\d+\\(\\d+명\\)`));
   assert.match(railHead(y27), /19명 · 27\/28 투표$/);
-  assert.deepEqual(swapHeads(y27), ['2027년에 투표권을 내려놓는 4명', '2027년에 투표권을 받는 4명']);
+  assert.deepEqual(swapHeads(y27), SWAP);
   assert.equal(ledgerNames(y27).length, count(2026) + 1);                                        // 2026 투표권자 + 마이런
   const ham = boot(file([]), '#hammack', pinDec, kst('2027-01-02T10:00:00'));                   // 2026에 투표 · 2027엔 없음
   assert.equal(note(ham), '운영자 분류 · 투표권 없음');

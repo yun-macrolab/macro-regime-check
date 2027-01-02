@@ -1663,7 +1663,7 @@ window.PEOPLE_NOTES = {
     {
      "t": "ai",
      "s": "AI발 물가 압력은 분명하지만 직접 기여는 제한적이다 — 물가 문제의 주된 원인은 AI가 아니고, 노동시장 영향도 제한적이다.",
-     "q": "AI is not doing most of the driving"
+     "q": "we don't have AI doing most of the driving of inflation"
     },
     {
      "t": "ai",
@@ -1672,7 +1672,7 @@ window.PEOPLE_NOTES = {
     {
      "t": "growth",
      "s": "AI 주가 재조정은 관심이 식은 게 아니어서 성장에 위험이 되지 않을 것. 성장률을 낮추면서도 양호한 성장·안정된 노동시장·더 낮은 물가가 가능하다.",
-     "q": "you can slow the growth rate and still have a good economy growing"
+     "q": "you could slow the growth rate and still have a robust economy growing"
     }
    ]
   },
@@ -1972,7 +1972,7 @@ window.PEOPLE_NOTES = {
     {
      "t": "inflation",
      "s": "물가라는 문제 하나만 빼면 좋은 경제다. 여러 요인이 물가를 올려 걱정이고, 주거 뺀 서비스 물가가 맞는 방향으로 움직이지 않는다.",
-     "q": "a good economy with one problem, inflation"
+     "q": "a good economy with one problem, and that problem is inflation"
     },
     {
      "t": "inflation",

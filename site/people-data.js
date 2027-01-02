@@ -3,21 +3,22 @@
  * 고칠 때: scripts/test_people_site.py가 꼴(사람 수·칸·범위·출처 주소)을 본다.
  * 위치 눈금(stance_now)을 고치면 그 위치가 가리키는 때 stance_label(예: '10월 말' — 스펙트럼·명단 눈금·시점 단추의 이름표)도 고친다(기준일 asof와 따로).
  * 연도 칸 이름 규칙: voter_<연도>(사람마다 참/거짓) · dissents_<연도> · stance_start_<연도> · meetings_<연도> · events_<연도> — people.js가 보는 날(한국 날짜)의 해로 읽는다.
- * 새 해에는 코드를 고치지 않고 칸만 더한다(투표권은 1월 1일부터 voter_<새 해> — 운영자 이해, 1차 출처 미대조, 회의 칸 meetings_<새 해>를 넣기 전에는 지난해 장부를 보인다). */
+ * 사람 칸의 asof(있으면)는 그 사람만의 기준일 — 몇 사람만 고친 날 머리의 asof를 옮기지 않고 적는다. 머리의 asof보다 앞서지 않는다.
+ * 새 해에는 코드를 고치지 않고 칸만 더한다(투표권 표시는 1월 1일부터 voter_<새 해> — 연준 규칙의 임기 시작은 그해 첫 정례회의, FOMC 조직규칙 2조(b) · 2027-01-02 대조, 회의 칸 meetings_<새 해>를 넣기 전에는 지난해 장부를 보인다). */
 window.PEOPLE_DATA = {
  "asof": "2026-11-04",
  "review": "draft",
  "stance_label": "10월 말",
  "notes": [
-  "초안이 섞여 있다 — 2026년 투표권자 12명(워시·제퍼슨·보먼·월러·바·쿡·파월·윌리엄스·폴슨·해맥·카시카리·로건)의 기준선과 사실은 2026-11-04 1차 출처(연준·뉴욕 연은 원문은 직접, 지역 연은 원문은 검색 조각)로 다시 확인해 운영자가 승인했다(사람마다 ‘확인함’). 나머지 7명은 아직 초안이다(‘초안’) — 그쪽 1차 자료는 제3자 사본·검색 조각이고, 나머지는 2차 보도다.",
+  "초안이 섞여 있다 — 2026년 투표권자 12명(워시·제퍼슨·보먼·월러·바·쿡·파월·윌리엄스·폴슨·해맥·카시카리·로건)의 기준선과 사실은 2026-11-04 1차 출처(연준·뉴욕 연은 원문은 직접, 지역 연은 원문은 검색 조각)로 다시 확인해 운영자가 승인했다(사람마다 ‘확인함’). 나머지 7명은 아직 초안이다(‘초안’) — 그쪽 1차 자료는 제3자 사본·검색 조각이고, 나머지는 2차 보도다. 그 가운데 2027년에 차례가 온 네 지구의 바킨·베너블·굴스비·데일리는 2027-01-02에 연은 원문과 다시 맞춰 고쳤다(사람 칸에 기준일을 따로 적었다, 나머지는 머리의 기준일).",
   "사실은 인물별 조사와 2026 회의 기록에서만 옮겼다. 장소의 도시·좌표와 연준 지구 경계만 일반 지식(대략값)이다.",
-  "성향 라벨(매우 강경 · 강경 · 중립·강경 편향 · 중립 · 중립·온건 편향 · 온건 · 매우 온건, 정하지 않았으면 미정)은 운영자가 발언 정리를 읽고 붙인 분류다(2026-11-16~ — 그 전엔 언론·관찰자 평판을 줄인 진영 꼬리표였다). 계산값이 아니고 금리 예측도 아니다. 투표 표시: 당연직(이사 7명 · 뉴욕 연은 총재) · 투표권 있음(2026 지구 총재 넷) · 투표권 없음.",
+  "성향 라벨(매우 강경 · 강경 · 중립·강경 편향 · 중립 · 중립·온건 편향 · 온건 · 매우 온건, 정하지 않았으면 미정)은 운영자가 발언 정리를 읽고 붙인 분류다(2026-11-16~ — 그 전엔 언론·관찰자 평판을 줄인 진영 꼬리표였다). 계산값이 아니고 금리 예측도 아니다. 투표 표시: 당연직(이사 7명 · 뉴욕 연은 총재) · 투표권 있음(그해 차례인 지구 총재) · 투표권 없음. 화면은 1월 1일부터 새 해의 칸을 보이지만, 연준 규칙의 임기는 그해 첫 정례회의(2027년은 1월 26일)에 시작한다.",
   "기준선(평소·놀랄 일)과 ‘다음 확인’은 운영자가 조사에서 정리한 것이다(2026 투표권자 12명은 확인함, 나머지는 초안) — 예측이 아니라 새 발언을 견줄 틀이다. 목록 항목은 지우거나 순서를 바꾸지 않고, 고칠 때는 그 자리에서 고치거나 끝에 더한다.",
-  "위치 눈금(−2 비둘기 … +2 매파)과 올해의 흐름·위치 근거는 운영자 해석이다. 빈 칸은 판단할 수 없다는 뜻이다(베너블·데일리 — 2026 금리 발언 없음).",
+  "위치 눈금(−2 비둘기 … +2 매파)과 올해의 흐름·위치 근거는 운영자 해석이다. 빈 칸은 판단할 수 없다는 뜻이다(베너블 — 금리 방향을 밝히지 않음 · 데일리 — 눈금을 아직 정하지 않음).",
   "지구는 주 단위 근사다 — 실제로는 나뉜 주(CT·NJ·PA·KY·WV·TN·MS·LA·IL·IN·MI·WI·MO·NM)를 한 지구에 통째로 넣었다. 지구마다 근사 설명이 붙어 있다(지도의 표지와 지구 표의 줄에 마우스를 올리면 보인다).",
   "걸어온 길의 좌표는 캠퍼스·본사 도시의 대략값이다. ‘위치 추정’은 조사에 장소가 없어 추정한 점(나라 중심 포함)이고, 연도가 빈 칸은 조사에 연도가 없는 것이다. ‘사전 지식’ 표시는 확인하지 않은 것이다.",
-  "인용 문구는 조사에 옮겨진 그대로다 — 2차 보도가 옮긴 것이면 원문과 다를 수 있다. 2026 투표권자 12명의 인용은 2026-11-04 원문(또는 검색 조각)과 다시 맞췄다.",
-  "애틀랜타는 임시 총재(베너블)이고 정식 후임은 발표 전이다(10-31 기준). 마이런(전 이사)은 반대표 기록에만 나온다.",
+  "인용 문구는 조사에 옮겨진 그대로다 — 2차 보도가 옮긴 것이면 원문과 다를 수 있다. 2026 투표권자 12명의 인용은 2026-11-04 원문(또는 검색 조각)과 다시 맞췄고, 바킨·베너블·굴스비·데일리의 프로필 인용은 2027-01-02에 맞췄다.",
+  "애틀랜타는 임시 총재(베너블)이고 정식 후임은 발표 전이다(2027-01-02 기준). 임시 총재는 표결하지 않는다는 보도에 따라 2027년 투표권 칸을 ‘없음’으로 두었다 — 그래서 2027년 지구 총재 몫 네 자리 가운데 한 자리가 비어 보인다. 마이런(전 이사)은 반대표 기록에만 나온다.",
   "글은 이 저장소가 공개 자료(연준·연은 자료 — 사본·검색 조각 포함, 보도)를 읽고 쓴 요약이다. 인용은 짧게, 같은 날짜의 출처와 함께 싣는다. 기관 로고는 싣지 않는다. 사람 사진(2026-11-16~)은 각 기관의 공식 사진을 이 사이트에 작은 사본으로 두고 이름 아래에 출처 줄(기관 · 파일에 적힌 사진가 · 원래 쪽)을 단다 — 이사회 사진은 공공 영역, 뉴욕 연은 사진은 그 이용 약관에 따르고, 나머지(보먼 · 지구 총재 11명)는 이용 허락을 확인하지 못했지만 비상업적 이용에 출처를 밝혀 싣는다(운영자 결정). 사진은 그 기관·사진가의 것이고, 이 페이지의 글·판정은 기관과 관계없다. 기관·사진가가 원하지 않으면 내린다.",
   "지도의 주 경계는 folium 예제 자료(us-states.json, MIT 라이선스 — 저작권 표시는 저장소의 THIRD_PARTY_NOTICES.md)를 앨버스 투영으로 미리 계산한 그림이다.",
   "‘새 발언 — 기준선 대비(자동 분류)’ 칸과 머리의 최근 발언 띠만 매일 자동으로 붙는다 — 언어 모델(AI)이 기사를 읽고 새 발언을 그 사람의 기준선(기준일·확인함/초안 표시)에 견준 결과이고, 사람 확인 없이 매일 올라간다. 틀릴 수 있고, 예측이 아니다. 인용은 언어 모델이 기사에서 발언자 본인의 말로 보고 15단어 이내로 옮긴 것이다. 띠의 ‘마지막 확인’은 내용이 바뀐 날이고, 내용이 같으면 5~7일마다 그 날짜만 새로 적는다 — 10일 넘게 그대로면 갱신이 멈춘 것이다. 위의 프로필 칸은 사람이 고친다.",
@@ -3111,8 +3112,8 @@ window.PEOPLE_DATA = {
    "stance_now": 0.5,
    "stance_start_2026": 0,
    "stance_start_2027": 0.5,
-   "stance_basis": "물가 우선 서술, 추가 인상은 'We'll see'. 3월엔 '동결이 신중'",
-   "shift_note": "3월 '동결이 신중' → 9월 인상 설명 → 추가는 'We'll see'",
+   "stance_basis": "물가 우선 서술, 추가 인상은 방향이 분명하되 신중히(11월). 3월엔 '동결이 신중'",
+   "shift_note": "3월 '동결이 신중' → 9월 'We'll see' → 11월 '방향은 분명, 신중히'",
    "journey": [
     {
      "from": null,
@@ -3123,11 +3124,11 @@ window.PEOPLE_DATA = {
      "place": "Cambridge, MA",
      "lat": 42.377,
      "lon": -71.1167,
-     "note": "학사·JD·MBA(사전 지식), '80년대 대학'",
-     "cert": "사전 지식"
+     "note": "학사·JD·MBA, '80년대 대학'",
+     "cert": "1차"
     },
     {
-     "from": "1987",
+     "from": null,
      "to": "2017",
      "org": "McKinsey & Company (Atlanta)",
      "org_ko": "맥킨지(애틀랜타)",
@@ -3135,7 +3136,7 @@ window.PEOPLE_DATA = {
      "place": "Atlanta, GA",
      "lat": 33.749,
      "lon": -84.388,
-     "note": "CFO·최고위험책임자·남부 총괄",
+     "note": "30년(시작 해 미확인) — CFO·최고위험책임자·남부 총괄",
      "cert": "1차"
     },
     {
@@ -3187,6 +3188,10 @@ window.PEOPLE_DATA = {
    "dissents_2027": [],
    "recent": [
     {
+     "date": "2026-11-09",
+     "text": "연설: 정책 방향은 비교적 분명, 수요 쪽 위험이 있어 신중히 움직인다"
+    },
+    {
      "date": "2026-09-22",
      "text": "'Why Hike?'(볼티모어): 물가가 말썽꾼, 추가 인상은 'We'll see'"
     },
@@ -3205,13 +3210,13 @@ window.PEOPLE_DATA = {
    ],
    "baseline": {
     "usual": [
-     "추가 인상 'We'll see'",
+     "추가 인상 방향은 분명, 속도는 신중히(횟수·시점 없음)",
      "기업 일화·CFO 설문 숫자",
      "하방 목록(소비·시장 조정·고용) 나열",
      "'다음 회의 지침 없음'"
     ],
     "hawk_surprise": [
-     "12월 인상 회의 전 명시 지지",
+     "1월 인상 회의 전 명시 지지",
      "인상 횟수·도달 금리 제시",
      "'뒤처졌다'",
      "2027 반대 시사"
@@ -3223,10 +3228,21 @@ window.PEOPLE_DATA = {
      "인하 언급"
     ]
    },
+   "asof": "2027-01-02",
    "review": "draft",
-   "watch": "2027 첫 투표 해 1월 전망 연설, 12월 전 회의 방향 문장",
-   "conf": "연설·의사록은 1차 사본, 학력·맥킨지 연도는 사전 지식",
+   "watch": "01-06 롤리 전망 연설, 01-26~27 회의 표결",
+   "conf": "연설·의사록·학력은 1차, 맥킨지 시작 해는 미확인",
    "sources": [
+    {
+     "outlet": "리치먼드 연은 일정 안내",
+     "date": "2026-12-22",
+     "url": "https://www.richmondfed.org/press_room/media_advisories/2026/20261222_barkin_raleigh"
+    },
+    {
+     "outlet": "리치먼드 연은 연설",
+     "date": "2026-11-09",
+     "url": "https://www.richmondfed.org/press_room/speeches/thomas_i_barkin/2026/barkin_speech_20261109"
+    },
     {
      "outlet": "리치먼드 연은 연설(1차 사본)",
      "date": "2026-09-22",
@@ -3263,18 +3279,54 @@ window.PEOPLE_DATA = {
    "seat": "bank",
    "district": 6,
    "voter_2026": false,
-   "voter_2027": true,
+   "voter_2027": false,
    "bg_type": "정책 관료",
-   "bg_line": "애틀랜타 연은 수석부총재(운영 책임), 이전 경력 미확인",
+   "bg_line": "1991년부터 연준 근무(세인트루이스·미니애폴리스·애틀랜타, 결제 운영) → 수석부총재",
    "camp": "미정",
    "stance_now": null,
    "stance_start_2026": null,
    "stance_start_2027": null,
-   "stance_basis": "통화정책 공개 발언 없음 — 판단 불가(침묵이 기준선)",
-   "shift_note": "입장 변화 기록 없음, 정식 총재 인선이 관건",
+   "stance_basis": "분기 글만 — 5월 '지켜보기', 8·11월 '물가 너무 높다', 금리 방향은 안 밝힘",
+   "shift_note": "5월 '지켜보기' → 8·11월 '물가 너무 높다', 정식 총재 인선이 관건",
    "journey": [
     {
      "from": null,
+     "to": null,
+     "org": "Saint Louis University",
+     "org_ko": "세인트루이스대",
+     "kind": "school",
+     "place": "St. Louis, MO",
+     "lat": 38.6365,
+     "lon": -90.2339,
+     "note": "경영학 학사·석사(연도 없음)",
+     "cert": "1차"
+    },
+    {
+     "from": "1991",
+     "to": "1996",
+     "org": "Federal Reserve Bank of St. Louis",
+     "org_ko": "세인트루이스 연은",
+     "kind": "fed",
+     "place": "St. Louis, MO",
+     "lat": 38.629,
+     "lon": -90.188,
+     "note": "관리직 수습으로 입사(회계·지급결제 위험)",
+     "cert": "1차"
+    },
+    {
+     "from": "1996",
+     "to": "2010",
+     "org": "Federal Reserve Bank of Minneapolis",
+     "org_ko": "미니애폴리스 연은",
+     "kind": "fed",
+     "place": "Minneapolis, MN",
+     "lat": 44.9846,
+     "lon": -93.269,
+     "note": "FedACH 운영 담당 임원까지",
+     "cert": "1차"
+    },
+    {
+     "from": "2010",
      "to": "2026",
      "org": "Federal Reserve Bank of Atlanta",
      "org_ko": "애틀랜타 연은",
@@ -3282,7 +3334,7 @@ window.PEOPLE_DATA = {
      "place": "Atlanta, GA",
      "lat": 33.7816,
      "lon": -84.3871,
-     "note": "수석부총재(취임일 미확인)",
+     "note": "소매결제 CIO → 임원, 2021년부터 연준 금융서비스 결제운영 총괄 → 2024-08 수석부총재 겸 COO",
      "cert": "1차"
     },
     {
@@ -3294,19 +3346,32 @@ window.PEOPLE_DATA = {
      "place": "Atlanta, GA",
      "lat": 33.7816,
      "lon": -84.3871,
-     "note": "임시 총재 겸 CEO(2026-03~)",
+     "note": "임시 총재 겸 CEO(2026-03~), 수석부총재 겸 COO도 그대로 맡음",
      "cert": "1차",
      "now": true
     }
    ],
    "style": [
-    "정책 연설·인터뷰 기록 없음(조사 범위 안)",
-    "발언하면 지역경제·운영·지급결제 위주일 것(추정)"
+    "분기 글(5·8·11월)로 말함, 정책 연설은 찾지 못함",
+    "지표에 지역 현장 이야기를 섞음"
    ],
-   "phrases": [],
+   "phrases": [
+    {
+     "text": "the time is not right to loosen policy",
+     "date": "2026-05-12"
+    }
+   ],
    "dissents_2026": [],
    "dissents_2027": [],
    "recent": [
+    {
+     "date": "2026-12-18",
+     "text": "로이터: 이사회가 민 후보가 물러남, 정식 총재가 나올 때까지 무살렘이 대체위원(2차)"
+    },
+    {
+     "date": "2026-11-17",
+     "text": "분기 글: 물가는 여전히 너무 높고 고용은 대체로 안정, 금리 방향 없음"
+    },
     {
      "date": "2026-10-28",
      "text": "FOMC 대체위원 — 투표권 없음"
@@ -3320,13 +3385,17 @@ window.PEOPLE_DATA = {
      "text": "CNBC: 정식 총재 후보로 포켄더 검토 보도(지위 미상)"
     },
     {
+     "date": "2026-05-12",
+     "text": "분기 글: 4월 동결은 적절, 완화할 때가 아니고 지켜보는 것이 최선"
+    },
+    {
      "date": "2026-03-01",
      "text": "보스틱 퇴임 뒤 임시 총재 겸 CEO"
     }
    ],
    "baseline": {
     "usual": [
-     "지역경제·운영 이야기(추정)"
+     "물가가 너무 높다·고용은 안정, 금리 방향은 안 밝힘"
     ],
     "hawk_surprise": [
      "추가 인상 공개 요구",
@@ -3336,10 +3405,36 @@ window.PEOPLE_DATA = {
      "인상 종료·인하 공개 주장"
     ]
    },
+   "asof": "2027-01-02",
    "review": "draft",
-   "watch": "정식 총재 발표(포켄더 등), 2027-01 애틀랜타 몫 투표자",
-   "conf": "직함·대체위원은 1차(의사록·검색 조각), 학력·경력·한글 표기 미확인",
+   "watch": "정식 총재 발표, 1월 26~27일 회의 때 나오는 연준의 2027 위원 명단",
+   "conf": "직함·경력·학력·분기 글은 1차, 2027 표결은 보도(연준 명단 전), 한글 표기 미확인",
    "sources": [
+    {
+     "outlet": "로이터(finwire 재게재본)",
+     "date": "2026-12-18",
+     "url": "https://finwire.io/news/economy-news/atlanta-fed-candidate-withdraws-bloomberg-news-reports"
+    },
+    {
+     "outlet": "애틀랜타 연은 분기 글",
+     "date": "2026-11-17",
+     "url": "https://www.atlantafed.org/news-and-events/messages-from-president/2026/11/17/formulating-good-monetary-policy-requires-lots-of-listening"
+    },
+    {
+     "outlet": "애틀랜타 연은 분기 글",
+     "date": "2026-08-11",
+     "url": "https://www.atlantafed.org/news-and-events/messages-from-president/2026/08/11/chocolate-factories-small-towns-and-monetary-policy"
+    },
+    {
+     "outlet": "애틀랜타 연은 분기 글",
+     "date": "2026-05-12",
+     "url": "https://www.atlantafed.org/news-and-events/messages-from-president/2026/05/12/welcome-to-the-whirlwind"
+    },
+    {
+     "outlet": "애틀랜타 연은 약력",
+     "date": "2026",
+     "url": "https://www.atlantafed.org/who-we-are/people/executive-leadership-committee/cheryl-venable"
+    },
     {
      "outlet": "애틀랜타 연은 총재 선임 페이지(검색 조각)",
      "date": "2026",
@@ -3356,7 +3451,7 @@ window.PEOPLE_DATA = {
      "url": "https://www.cnbc.com/amp/2026/06/23/fed-warsh-atlanta-michael-faulkender.html"
     }
    ],
-   "voter_note": "2027 애틀랜타 표는 그때도 임시 체제면 그녀"
+   "voter_note": "2027 애틀랜타 자리 — 임시 총재는 표결하지 않고 무살렘이 대체위원이라는 보도(로이터 2026-12-18), 연준 명단은 1월 회의 때"
   },
   {
    "key": "goolsbee",
@@ -3391,8 +3486,8 @@ window.PEOPLE_DATA = {
      "place": "New Haven, CT",
      "lat": 41.3163,
      "lon": -72.9223,
-     "note": "경제학 학사·석사(사전 지식)",
-     "cert": "사전 지식"
+     "note": "경제학 학사·석사",
+     "cert": "1차"
     },
     {
      "from": "1995",
@@ -3403,12 +3498,12 @@ window.PEOPLE_DATA = {
      "place": "Cambridge, MA",
      "lat": 42.3601,
      "lon": -71.0942,
-     "note": "경제학 박사(사전 지식)",
-     "cert": "사전 지식"
+     "note": "경제학 박사",
+     "cert": "1차"
     },
     {
      "from": "1995",
-     "to": null,
+     "to": "2009",
      "org": "University of Chicago Booth School of Business",
      "org_ko": "시카고대 부스",
      "kind": "academia",
@@ -3416,19 +3511,19 @@ window.PEOPLE_DATA = {
      "lat": 41.7894,
      "lon": -87.5956,
      "note": "경제학 교수(Gwinn 석좌)",
-     "cert": "사전 지식"
+     "cert": "1차"
     },
     {
      "from": "2004",
-     "to": "2008",
+     "to": "2009",
      "org": "Obama Senate & presidential campaigns",
      "org_ko": "오바마 상원·대선 캠프",
      "kind": "other",
      "place": "Chicago, IL",
      "lat": 41.8781,
      "lon": -87.6298,
-     "note": "경제 고문(사전 지식)",
-     "cert": "사전 지식"
+     "note": "경제 고문 — 2004 상원 선거, 2007~2009 대선·인수위",
+     "cert": "1차"
     },
     {
      "from": "2009",
@@ -3440,19 +3535,19 @@ window.PEOPLE_DATA = {
      "lat": 38.8975,
      "lon": -77.039,
      "note": "위원→의장(2010-09~2011-08)",
-     "cert": "사전 지식"
+     "cert": "1차"
     },
     {
      "from": "2011",
-     "to": null,
+     "to": "2023",
      "org": "University of Chicago Booth School of Business",
      "org_ko": "시카고대 부스",
      "kind": "academia",
      "place": "Chicago, IL",
      "lat": 41.7894,
      "lon": -87.5956,
-     "note": "부스 복귀",
-     "cert": "사전 지식"
+     "note": "부스 복귀(2023년부터 무급 휴직)",
+     "cert": "1차"
     },
     {
      "from": "2023",
@@ -3491,12 +3586,16 @@ window.PEOPLE_DATA = {
    "dissents_2027": [],
    "recent": [
     {
+     "date": "2026-12-11",
+     "text": "12월 인상 지지, 물가 진전은 '기껏해야 멈춤'(2차 머리글)"
+    },
+    {
      "date": "2026-09-21",
      "text": "OMFIF: 지속 공급 충격은 넘겨볼 수 없다, 물가 정점이 2027로 밀림"
     },
     {
-     "date": "2026-06-22",
-     "text": "영상: '인플레가 일자리 감소보다 큰 문제'(2차)"
+     "date": "2026-08-11",
+     "text": "와이어드 영상(6-22 녹화): '인플레가 일자리 감소보다 큰 문제'(2차)"
     },
     {
      "date": "2026-05-08",
@@ -3512,12 +3611,13 @@ window.PEOPLE_DATA = {
      "'인플레가 최대 문제'",
      "지속적 공급 충격은 지나쳐 볼 수 없다",
      "기대된 AI 생산성은 적정 금리를 올림",
-     "'모든 선택지가 열려 있다'"
+     "'모든 선택지가 열려 있다'",
+     "공급 충격이 수요 과열로 번지는 것을 걱정"
     ],
     "hawk_surprise": [
-     "12월 인상 명시 지지",
+     "1월 인상 명시 지지",
      "'최소 두 번 더'처럼 횟수 못박음",
-     "50bp·'behind the curve'",
+     "50bp 요구",
      "2027 인상 쪽 반대 예고"
     ],
     "dove_surprise": [
@@ -3527,14 +3627,25 @@ window.PEOPLE_DATA = {
      "AI주 급락·고용 둔화로 인하 시사"
     ]
    },
+   "asof": "2027-01-02",
    "review": "draft",
-   "watch": "블랙아웃(11-28~) 전 11월 발언: 9월 OMFIF 기준을 최근 자료에 어떻게 적용하나",
-   "conf": "2026 원고 2편·의사록은 1차 사본, 학력·경력은 사전 지식, 인터뷰는 2차",
+   "watch": "01-13 위스콘신 은행협회 대담, 01-26~27 회의 표결",
+   "conf": "2026 원고 2편·의사록·학력·경력(이력서)은 1차, 인터뷰·12월 발언은 2차",
    "sources": [
+    {
+     "outlet": "Newsquawk 머리글",
+     "date": "2026-12-11",
+     "url": "https://www.newsquawk.com/headlines/feds-goolsbee-2027-voter-says-economic-growth-has-been-solid-job-market-stable-and-problem-area-has-been-inflation-supported-rate-increase-and-inflation-at-best-has-stalled-out-maybe-going-wrong-way"
+    },
     {
      "outlet": "시카고 연은 연설(1차 사본)",
      "date": "2026-09-21",
      "url": "https://www.chicagofed.org/publications/speeches/2026/sept-21-omfif"
+    },
+    {
+     "outlet": "로이터(Kitco 재게재본)",
+     "date": "2026-08-11",
+     "url": "https://www.kitco.com/news/off-the-wire/2026-08-11/inflation-biggest-problem-feds-goolsbee-says"
     },
     {
      "outlet": "시카고 연은 연설(1차 사본)",
@@ -3550,6 +3661,11 @@ window.PEOPLE_DATA = {
      "outlet": "연준 FOMC 성명(1차 사본, 2025-12 반대)",
      "date": "2025-12-10",
      "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20251210a.htm"
+    },
+    {
+     "outlet": "시카고 연은 이력서",
+     "date": "2026",
+     "url": "https://www.chicagofed.org/-/media/others/people/cv/cv-goolsbee.pdf?sc_lang=en"
     }
    ]
   },
@@ -3746,8 +3862,14 @@ window.PEOPLE_DATA = {
      "outlet": "세인트루이스 연은 Q&A(1차 사본, 약력)",
      "date": "2026-05-06",
      "url": "https://www.stlouisfed.org/from-the-president/remarks/2026/ms-bankers-association-qa"
+    },
+    {
+     "outlet": "로이터(finwire 재게재본)",
+     "date": "2026-12-18",
+     "url": "https://finwire.io/news/economy-news/atlanta-fed-candidate-withdraws-bloomberg-news-reports"
     }
-   ]
+   ],
+   "voter_note": "2027 투표권 없음 — 애틀랜타가 임시 총재인 동안 그 자리의 대체위원이라는 보도(로이터 2026-12-18)"
   },
   {
    "key": "kashkari",
@@ -4423,8 +4545,8 @@ window.PEOPLE_DATA = {
    "stance_now": null,
    "stance_start_2026": null,
    "stance_start_2027": null,
-   "stance_basis": "2026년 금리 발언 미확인 — 판단 보류(2025엔 인하 지지)",
-   "shift_note": "2025 인하 지지 → 2026 금리 발언 없음(판단 보류)",
+   "stance_basis": "11월 '추가 긴축이 필요한 쪽', 폭·시기는 지표를 보고 신중히. 5~6월엔 '좋은 자리'",
+   "shift_note": "2025 인하 지지 → 5~6월 '좋은 자리' → 10~11월 추가 긴축 쪽",
    "journey": [
     {
      "from": null,
@@ -4439,28 +4561,28 @@ window.PEOPLE_DATA = {
      "cert": "1차"
     },
     {
-     "from": null,
-     "to": null,
+     "from": "1985",
+     "to": "1985",
      "org": "University of Missouri–Kansas City",
      "org_ko": "미주리대 캔자스시티(UMKC)",
      "kind": "school",
      "place": "Kansas City, MO",
      "lat": 39.0335,
      "lon": -94.5763,
-     "note": "경제학·철학 학사(학교명 사전 지식)",
-     "cert": "사전 지식"
+     "note": "경제학·철학 학사",
+     "cert": "1차"
     },
     {
-     "from": null,
-     "to": null,
+     "from": "1987",
+     "to": "1987",
      "org": "University of Illinois Urbana-Champaign",
      "org_ko": "일리노이대 어배너-섐페인",
      "kind": "school",
      "place": "Urbana, IL",
      "lat": 40.102,
      "lon": -88.2272,
-     "note": "석사(사전 지식)",
-     "cert": "사전 지식"
+     "note": "경제학 석사",
+     "cert": "1차"
     },
     {
      "from": "1994",
@@ -4471,20 +4593,20 @@ window.PEOPLE_DATA = {
      "place": "Syracuse, NY",
      "lat": 43.0392,
      "lon": -76.1351,
-     "note": "박사(학교·연도는 사전 지식)",
-     "cert": "사전 지식"
+     "note": "경제학 박사",
+     "cert": "1차"
     },
     {
-     "from": null,
-     "to": null,
+     "from": "1995",
+     "to": "1996",
      "org": "Northwestern University",
      "org_ko": "노스웨스턴대",
      "kind": "academia",
      "place": "Evanston, IL",
      "lat": 42.0565,
      "lon": -87.6753,
-     "note": "박사후 과정(사전 지식)",
-     "cert": "사전 지식"
+     "note": "박사후 과정",
+     "cert": "1차"
     },
     {
      "from": "1996",
@@ -4495,7 +4617,7 @@ window.PEOPLE_DATA = {
      "place": "San Francisco, CA",
      "lat": 37.793,
      "lon": -122.399,
-     "note": "이코노미스트→연구국장(2017 무렵)",
+     "note": "이코노미스트→연구국장(2017~2018)",
      "cert": "1차"
     },
     {
@@ -4507,7 +4629,7 @@ window.PEOPLE_DATA = {
      "place": "San Francisco, CA",
      "lat": 37.793,
      "lon": -122.399,
-     "note": "총재(2018-10 무렵~)",
+     "note": "총재(2018-10~)",
      "cert": "1차",
      "now": true
     }
@@ -4518,6 +4640,10 @@ window.PEOPLE_DATA = {
     "기업 대화·세분 자료 강조, 2026 하반기 원고 연설 드묾"
    ],
    "phrases": [
+    {
+     "text": "my bias is that further tightening will be needed",
+     "date": "2026-11-12"
+    },
     {
      "text": "Anchor. Assess. Decide.",
      "date": "2025-09-24"
@@ -4531,8 +4657,16 @@ window.PEOPLE_DATA = {
    "dissents_2027": [],
    "recent": [
     {
-     "date": "2026-10-30",
-     "text": "AI의 물가·고용 영향 언급, 인상·멈춤 선호 안 밝힘(2차·낮음)"
+     "date": "2026-11-13",
+     "text": "UNLV: 금리를 올려야 할 공산이 크다, 지금 충분히 긴축적이라 말하기 어렵다"
+    },
+    {
+     "date": "2026-11-12",
+     "text": "SIEPR: 추가 긴축이 필요한 쪽, AI는 물가의 주된 원인이 아니다"
+    },
+    {
+     "date": "2026-10-14",
+     "text": "로이터: 추가 조정이 필요할 가능성이 더 높지만 급하지 않다"
     },
     {
      "date": "2026-04-08",
@@ -4540,7 +4674,7 @@ window.PEOPLE_DATA = {
     },
     {
      "date": "2026-03-01",
-     "text": "새 5년 임기 시작(2차)"
+     "text": "새 5년 임기 시작"
     },
     {
      "date": "2026-02-17",
@@ -4551,12 +4685,13 @@ window.PEOPLE_DATA = {
     "usual": [
      "'목표에 기대고, 상충을 따지고, 결정'",
      "AI·신기술, 1990년대 인내 비유",
-     "연준 구조·독립성·소통 원칙"
+     "연준 구조·독립성·소통 원칙",
+     "추가 긴축이 필요한 쪽, 폭·시기는 지표를 보고 신중히"
     ],
     "hawk_surprise": [
-     "12월 추가 인상 명시",
+     "인상 횟수·도달 금리 제시",
      "AI 붐이 물가를 올린다",
-     "'긴축적이지 않다'·기대 위험",
+     "'뒤처졌다'·기대 이탈 경고",
      "2027 인상 쪽 반대"
     ],
     "dove_surprise": [
@@ -4566,10 +4701,26 @@ window.PEOPLE_DATA = {
      "인하 언급"
     ]
    },
+   "asof": "2027-01-02",
    "review": "draft",
-   "watch": "11월 발언에서 2026년 첫 명시적 금리 입장, 2027 첫 투표",
-   "conf": "원고는 1차 사본, 2026 금리 발언 미확인, 학교명은 사전 지식",
+   "watch": "01-06 커먼웰스 클럽 연설, 01-26~27 회의 표결",
+   "conf": "원고·11월 대담 전사·학력·경력은 1차, 10-14 인터뷰는 연은이 옮긴 보도",
    "sources": [
+    {
+     "outlet": "SF 연은 대담 전사(UNLV)",
+     "date": "2026-11-13",
+     "url": "https://www.frbsf.org/news-and-media/events/2026/11/conversation-mary-c-daly-unlv-2026-economic-forecast/"
+    },
+    {
+     "outlet": "SF 연은 연설 전사(SIEPR)",
+     "date": "2026-11-12",
+     "url": "https://www.frbsf.org/news-and-media/events/2026/11/mary-c-daly-siepr-policy-forum-2026/"
+    },
+    {
+     "outlet": "로이터(SF 연은 게재)",
+     "date": "2026-10-14",
+     "url": "https://www.frbsf.org/news-and-media/news-articles/news-coverage/2026/10/reuters-exclusive-feds-daly-says-rate-hikes-likely-needed-but-not-urgently/"
+    },
     {
      "outlet": "SF 연은 연설(1차 사본)",
      "date": "2026-02-17",
@@ -4586,14 +4737,19 @@ window.PEOPLE_DATA = {
      "url": "https://www.frbsf.org/news-and-media/speeches/mary-c-daly/2025/05/choose-and-choose-again/"
     },
     {
-     "outlet": "Quartz",
-     "date": "2026-10-30",
-     "url": "https://qz.com/fed-officials-signal-more-interest-rate-hikes-103026"
-    },
-    {
      "outlet": "SF 연은 연설",
      "date": "2025-09-24",
      "url": "https://www.frbsf.org/news-and-media/speeches/mary-c-daly/2025/09/steady-through-change-policy-business-life/"
+    },
+    {
+     "outlet": "연준 보도자료(총재 재임명)",
+     "date": "2025-12-11",
+     "url": "https://www.federalreserve.gov/newsevents/pressreleases/other20251211a.htm"
+    },
+    {
+     "outlet": "SF 연은 이력서",
+     "date": "2026",
+     "url": "https://www.frbsf.org/wp-content/uploads/CV-Daly.pdf"
     }
    ]
   }
