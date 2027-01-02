@@ -77,9 +77,9 @@
    "name": "PC 밖 사본(재해 복구 목록)",
    "files": ["docs/RUNBOOK.md"],
    "every": "monthly",
-   "due": "2026-12-15",
+   "due": "2027-02-01",
    "if_missed": "PC를 잃으면 GitHub에 없는 것(주간 판정 원본 폴더 · .macro-notes · 예약 작업 · .blind_patterns · 비공개 저장소)을 되살릴 수 없다",
-   "how": "docs/RUNBOOK.md '5. 재해 복구 목록'의 PC에만 있는 것을 PC 밖에 한 벌 — 세 저장소는 git bundle create <파일> --all, 예약 작업은 Export-ScheduledTask, .blind_patterns는 암호화해서. 끝내면 due를 다음 달로"
+   "how": "2027-01-02부터 PC의 예약 작업 MacroWeeklyBackup이 일요일마다 암호화해 PC 밖에 둔다 — 달마다 backup.log의 마지막 줄이 '성공'인지, PC 밖의 최신 파일이 8일 안의 것인지 본다. docs/RUNBOOK.md '5. 재해 복구 목록'에 PC에만 있는 것이 늘었으면 백업 목록에도 넣는다. 끝내면 due를 다음 달로"
   },
   {
    "id": "sec-xbrl-tags",

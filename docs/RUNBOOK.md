@@ -160,12 +160,12 @@ PC가 켜져 있고 claude · gh 로그인이 살아 있으면 끌 필요는 없
 | Pages | 원천 = GitHub Actions(워크플로), HTTPS 강제, 환경 `github-pages`는 main 가지만 배포 | Settings → Pages · Environments |
 | Actions 기본 권한 | 읽기(워크플로 잡마다 필요한 쓰기만 따로 연다) | Settings → Actions → General |
 
-**PC에만 있는 것** — 달 1회 PC 밖에 한 벌(잡무 달력 `offsite-copy`):
+**PC에만 있는 것** — 예약 작업 `MacroWeeklyBackup`이 일요일마다 암호화해 PC 밖에 한 벌 둔다(2027-01-02부터, 되었는지는 달 1회 본다 — 잡무 달력 `offsite-copy`). 손으로 만들 때는 아래대로:
 
 | 무엇 | 어디 | 사본 만드는 법 |
 |---|---|---|
 | 세 저장소의 기록 | 이 저장소 · macro-notes-automation · 비공개 원본 파이프라인 | 저장소마다 `git bundle create <이름>.bundle --all`(notes 포함 모든 ref) — 비공개 것은 암호화해 보관 |
-| `.blind_patterns` | 두 PC 폴더의 루트(git 밖) | **암호화해서**(도구는 운영자 선택 — **확인 필요**) — Secret은 다시 읽을 수 없어 이것이 유일한 원본 |
+| `.blind_patterns` | 두 PC 폴더의 루트(git 밖) | **암호화해서**(7-Zip AES-256) — Secret은 다시 읽을 수 없어 이것이 유일한 원본 |
 | `%USERPROFILE%\.macro-notes` | `people-remarks.json` · `publish.json`(이 저장소 코드는 읽지 않는다 — 비공개 쪽 파일, **확인 필요**) · `*.log` | 폴더째 복사 |
 | 주간 판정 원본 폴더 | 바탕화면(정확한 경로와 무엇을 담는지는 이 저장소 코드로 확인하지 못함 — **확인 필요**) — 비공개 파이프라인 쪽 | 폴더째 복사 |
 | 예약 작업 4개 | `MacroEveningSummary` · `MacroMorningDispatch`(이 저장소) + 비공개 파이프라인의 둘(이름 **확인 필요**) | `Export-ScheduledTask -TaskName <이름> \| Out-File <이름>.xml` — 되살리기 `Register-ScheduledTask -Xml (Get-Content <이름>.xml -Raw) -TaskName <이름>`(이 저장소의 둘은 `-Schedule` · `-ScheduleMorning`이 더 간단) |
