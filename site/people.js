@@ -1101,7 +1101,7 @@ function rmSource(r) {
 }
 function rmHearsay(r) { return r.access === "전언" ? el("span", { class: "cert guess", title: "본인이 한 말이 아니라 남이 옮긴 것", text: "전언" }) : null; }
 /* 전언인데 '평소보다'인 발언(투표 밖) — 통신사 속보 머리글의 말만 보고 내린 판정이라 칩 바로 뒤에 밝힌다(2027-01-02 운영자 결정).
-   약속의 칸을 늘리지 않고 access · venue · vs_base에서 셈한다 — 비공개 쪽이 속보 수집 말고는 전언에 이 판정을 주지 않는다 */
+   약속의 칸을 늘리지 않고 access · venue · vs_base에서 셈한다 — 발언을 분류하는 쪽이 속보 수집 말고는 전언에 이 판정을 주지 않는다 */
 function rmWire(r) {
   return r.access === "전언" && r.venue !== "투표" && /^평소보다 /.test(r.vs_base)
     ? el("span", { class: "cert guess", title: "통신사 속보 머리글에 옮겨진 말로 판정했다 — 연설문이나 기사 전문과 맞춰 보지 않았다", text: "속보 기준" }) : null;
