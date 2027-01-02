@@ -217,6 +217,19 @@ test('hearsay, condition, tags and several basis items', async () => {
   assert.equal(byClass(card, 'guess')[0].textContent, '전언');
 });
 
+test('a verdict that rests on a wire headline says so — in the file and in the strip, never for votes, direct quotes or usual remarks', async () => {
+  const list = [remark('hammack', '2026-11-02', '기타', { access: '전언', vs_base: '평소보다 매파' }),
+    remark('hammack', '2026-11-01', '투표', { access: '전언', vs_base: '평소보다 매파' }),
+    remark('hammack', '2026-10-31', '연설', { vs_base: '평소보다 비둘기' }),
+    remark('hammack', '2026-10-30', '기타', { access: '전언', vs_base: '평소와 같음' })];
+  const t = boot(file(list), '#hammack');
+  await settle();
+  const marks = box => byClass(box, 'guess').map(n => n.textContent);
+  const want = [['전언', '속보 기준'], ['전언'], [], ['전언']];
+  assert.deepEqual(byClass(t.sec(), 'rm').slice(0, 4).map(marks), want);
+  assert.deepEqual(byClass(t.strip(), 'rm-row').slice(0, 4).map(marks), want);
+});
+
 test('baseline review: the section tag follows the person (else the page), the remark label follows the remark it was compared with', async () => {
   const baseTag = t => byClass(t.doc.getElementById('file'), 'tag').map(n => n.textContent).find(s => s.startsWith('운영자 정리'));
   const list = [remark('warsh', '2026-11-01', '연설', { baseline_review: 'draft' }), remark('cook', '2026-10-30', '연설', { baseline_review: 'approved' })];

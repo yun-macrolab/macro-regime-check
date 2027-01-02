@@ -180,7 +180,7 @@ function paintCard(p) {
   if (!state.path) {      /* 길 보기에서는 목록이 바로 보이게 나머지를 접는다 */
     box.append(line); if (p.voter_note) box.append(el("p", "warn", p.voter_note)); if (p.camp && p.stance_now == null) box.append(el("p", "sub", `위치는 판단 보류: ${p.stance_basis || "근거 없음"}`));
     box.append(el("hr")); const r = remarks.list.find(q => q.who === p.key && q.said_on <= today), st = remarkState();
-    box.append(r ? el("p", "", `최근 발언 ${r.said_on} · ${r.topic} · ${r.vs_base}${/판정 보류/.test(r.why) ? "(판정 보류)" : ""}${r.conditional ? " · 조건부" : ""}`) : el("p", "sub", remarks.state === "ok" ? "자동 발언 기록 없음" : st.text)); if (r) box.append(el("p", "sub", `AI가 분류한 기록이며 사람이 확인하지 않았다.${r.access === "전언" ? " 전언." : ""}`)); if (remarks.state === "ok" && st.warn) box.append(el("p", "warn", st.text));
+    box.append(r ? el("p", "", `최근 발언 ${r.said_on} · ${r.topic} · ${r.vs_base}${/판정 보류/.test(r.why) ? "(판정 보류)" : r.access === "전언" && r.venue !== "투표" && /^평소보다 /.test(r.vs_base) ? "(속보 기준)" : ""}${r.conditional ? " · 조건부" : ""}`) : el("p", "sub", remarks.state === "ok" ? "자동 발언 기록 없음" : st.text)); if (r) box.append(el("p", "sub", `AI가 분류한 기록이며 사람이 확인하지 않았다.${r.access === "전언" ? " 전언." : ""}`)); if (remarks.state === "ok" && st.warn) box.append(el("p", "warn", st.text));
   }
   const list = routeOf(p), und = list.filter(t => t.years === "연도 미상").length, dbt = list.filter(t => t.doubt).length, out = list.filter(t => t.abroad).length;
   if (state.path) { const ol = el("ol", "steps"); list.forEach((t, i) => { const n = el("li"), w = el("span", "sw"); w.style.background = (KIND[t.j.kind] || KIND.other)[1]; n.append(el("b", "", i + 1), w, t.j.org_ko, el("small", "", [t.years, t.doubt && "확인 전", t.abroad && "해외"].filter(Boolean).join(" · "))); ol.append(n); });

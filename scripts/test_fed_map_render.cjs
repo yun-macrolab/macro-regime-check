@@ -115,6 +115,14 @@ test('나라 밖 이력은 모두 알려진 곳이다 — 새 곳이 생기면 f
   for (const p of DATA.people) for (const j of p.journey) assert.ok(known[j.place] || /, ([A-Z]{2}|United States)$/.test(j.place), `${p.key}: ${j.place}`);
 });
 
+test("속보 머리글로 내린 '평소보다' 판정에는 (속보 기준)을 붙인다 — 본인 말 · 투표에는 붙이지 않는다", async () => {
+  for (const [extra, on] of [[{ access: '전언' }, true], [{}, false], [{ access: '전언', venue: '투표' }, false]]) {
+    const r = remark('logan', '2026-12-20', { id: '00000000000a', vs_base: '평소보다 매파', ...extra });
+    const page = await boot(file([r])), card = page.open(DATA.people.find(p => p.key === 'logan'));
+    assert.equal(card.includes('평소보다 매파(속보 기준)'), on, card);
+  }
+});
+
 test('최근 발언 — 가장 새것 하나, 전언 표시, 오늘 뒤의 날짜는 쓰지 않는다', async () => {
   const list = [remark('logan', '2026-12-20', { id: '00000000000a', topic: '옛 주제' }), remark('logan', '2027-01-12', { id: '00000000000b', topic: '새 주제', access: '전언' })];
   const who = k => DATA.people.find(p => p.key === k);

@@ -1100,6 +1100,12 @@ function rmSource(r) {
   return "출처: " + (r.source || "매체 미기재") + (r.title ? ` · 요약 제목 ‘${r.title}’` : "");
 }
 function rmHearsay(r) { return r.access === "전언" ? el("span", { class: "cert guess", title: "본인이 한 말이 아니라 남이 옮긴 것", text: "전언" }) : null; }
+/* 전언인데 '평소보다'인 발언(투표 밖) — 통신사 속보 머리글의 말만 보고 내린 판정이라 칩 바로 뒤에 밝힌다(2027-01-02 운영자 결정).
+   약속의 칸을 늘리지 않고 access · venue · vs_base에서 셈한다 — 비공개 쪽이 속보 수집 말고는 전언에 이 판정을 주지 않는다 */
+function rmWire(r) {
+  return r.access === "전언" && r.venue !== "투표" && /^평소보다 /.test(r.vs_base)
+    ? el("span", { class: "cert guess", title: "통신사 속보 머리글에 옮겨진 말로 판정했다 — 연설문이나 기사 전문과 맞춰 보지 않았다", text: "속보 기준" }) : null;
+}
 function vsChip(v) {
   const [cls, glyph] = VS_LOOK[v] || ["same", "■"];
   return el("span", { class: "vs " + cls }, el("span", { "aria-hidden": "true", text: glyph + " " }), v);
@@ -1116,7 +1122,7 @@ function remarkCard(r, ref) {
   const side = r.dissent ? SIDE(r.dissent) : null;
   return el("li", { class: "rm " + (VS_LOOK[r.vs_base] || ["same"])[0] },
     el("div", { class: "rm-meta" }, el("time", { text: r.said_on }), el("span", { class: "rm-venue", text: r.venue }), rmHearsay(r),
-      vsChip(r.vs_base),
+      vsChip(r.vs_base), rmWire(r),
       side ? el("span", { class: "rm-dis " + side.cls, text: `반대표 ${side.mark} ${r.dissent}` }) : null,
       ...r.tags.map(t => el("span", { class: "cert", text: t })),
       ref && r.baseline_asof !== ref.baseline_asof
@@ -1166,7 +1172,7 @@ function paintStrip() {
   const body = remarks.state === "wait" ? rmNone("자동 발언 기록을 읽는 중…")
     : !list.length ? (ok && rmBlind() ? rmNone("출처 수집 중단 — 새 발언을 볼 수 없었습니다(발언이 없었다는 뜻이 아닙니다)") : rmNone("자동 발언 기록 없음"))
     : el("ol", { class: "rm-rows" }, ...list.map(r => el("li", { class: "rm-row" }, el("time", { text: r.said_on }), rmWho(byKey[r.who]),
-      el("span", { class: "rm-venue", text: r.venue }), rmHearsay(r), vsChip(r.vs_base), r.topic ? el("span", { class: "rm-topic", text: r.topic }) : null,
+      el("span", { class: "rm-venue", text: r.venue }), rmHearsay(r), vsChip(r.vs_base), rmWire(r), r.topic ? el("span", { class: "rm-topic", text: r.topic }) : null,
       r.quote ? el("span", { class: "rm-quote", lang: "en", text: `“${r.quote}”` }) : null,
       r.quote ? el("span", { class: "rm-src", text: rmSource(r) }) : null)));          // 인용 바로 뒤에 출처
   box.replaceChildren(head, el("p", { class: "rm-label", text: remarkLabel(null, null) }), body);
