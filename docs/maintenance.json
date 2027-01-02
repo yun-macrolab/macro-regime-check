@@ -34,13 +34,33 @@
   },
   {
    "id": "calendar-kr-cpi",
-   "name": "한국 CPI 2027 공표 일정을 일정표에",
+   "name": "한국 CPI 2028 공표 일정을 일정표에",
    "files": ["data/calendar.json", "scripts/evening/test_calendar.py"],
    "every": "yearly",
-   "due": "2026-12-31",
+   "due": "2027-12-31",
    "detector": "calendar:한국 CPI",
-   "if_missed": "2027-01부터 저녁판의 한국 CPI 달력 줄이 비고 A급 낱말이 B급으로 센다(저녁 경고 한 줄만)",
-   "how": "국가데이터처 공식 공표 일정에서 직접 읽은 날짜만 더한다. 출처 장부(test_calendar.py의 LEDGER · CHECKED)와 같은 커밋"
+   "if_missed": "2028-01부터 저녁판의 한국 CPI 달력 줄이 비고 A급 낱말이 B급으로 센다(저녁 경고 한 줄만)",
+   "how": "국가데이터처 보도계획(mods.go.kr — 해마다 12월 하순에 다음 해 '물가, 고용, 산업활동동향 보도계획' 파일이 나온다)에서 직접 읽은 날짜만 더한다. 출처 장부(test_calendar.py의 LEDGER · CHECKED)와 같은 커밋"
+  },
+  {
+   "id": "calendar-us-jobs",
+   "name": "미 고용 2028 발표 일정을 일정표에",
+   "files": ["data/calendar.json", "scripts/evening/test_calendar.py"],
+   "every": "yearly",
+   "due": "2027-12-03",
+   "detector": "calendar:미 고용",
+   "if_missed": "2028-01부터 저녁판의 미 고용 달력 줄이 비고 A급 낱말이 B급으로 센다(저녁 경고 한 줄만)",
+   "how": "미 노동통계국(bls.gov/schedule/news_release/empsit.htm)에서 직접 읽은 날짜만 더한다. 출처 장부(test_calendar.py의 LEDGER · CHECKED)와 같은 커밋"
+  },
+  {
+   "id": "calendar-us-cpi",
+   "name": "미 CPI 2028 발표 일정을 일정표에",
+   "files": ["data/calendar.json", "scripts/evening/test_calendar.py"],
+   "every": "yearly",
+   "due": "2027-12-10",
+   "detector": "calendar:미 CPI",
+   "if_missed": "2028-01부터 저녁판의 미 CPI 달력 줄이 비고 A급 낱말이 B급으로 센다(저녁 경고 한 줄만)",
+   "how": "미 노동통계국(bls.gov/schedule/news_release/cpi.htm)에서 직접 읽은 날짜만 더한다. 출처 장부(test_calendar.py의 LEDGER · CHECKED)와 같은 커밋"
   },
   {
    "id": "calendar-ust-refunding",
