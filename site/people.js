@@ -1005,6 +1005,7 @@ const RM = {
   venues: ["기자회견", "연설", "인터뷰", "의회 증언", "투표", "의사록", "기고", "기타"],
   access: ["직접", "전언"],
   vs: ["평소와 같음", "평소보다 매파", "평소보다 비둘기", "새 주제"],
+  wait: "분류 전", waitEmpty: ["topic", "why", "conditional", "dissent", "basis", "tags"],   // 판정이 아니다 — 모았지만 아직 견주지 않은 발언(2027-01-03)
   sides: ["인상", "인하", "동결", "문구"],
   tags: ["블랙아웃 중 — 전언 확인", "기준선 초안"],
   reviews: ["draft", "approved"],
@@ -1012,7 +1013,7 @@ const RM = {
   words: 15, cut: "…", basisMax: 4, basisText: 120, pathMax: 80, perPerson: 30, maxItems: 400, windowDays: 365, show: 8, strip: 10,
   staleDays: 10                                           // 마지막 확인이 이보다 묵으면 띠에 덧붙인다 — 게시기가 5~7일마다 갱신(TOUCH_DAYS), 아침 점검의 문턱과 같다
 };
-const VS_LOOK = { "평소와 같음": ["same", "■"], "평소보다 매파": ["hawk", "▲"], "평소보다 비둘기": ["dove", "▼"], "새 주제": ["new", "◆"] };
+const VS_LOOK = { "평소와 같음": ["same", "■"], "평소보다 매파": ["hawk", "▲"], "평소보다 비둘기": ["dove", "▼"], "새 주제": ["new", "◆"], [RM.wait]: ["wait", "○"] };
 const RM_INVISIBLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u;      // 제어 · 서식(폭 없는 글자) · 줄/문단 구분 · 짝 없는 서로게이트
 const RM_PATH = /^[A-Za-z_]\w*(?:\[\d{1,4}\])*(?:\.[A-Za-z_]\w*(?:\[\d{1,4}\])*)*$/;
 const remarks = { state: "wait", list: [], held: 0, asof: "", from: "", sources: [] };
@@ -1036,12 +1037,14 @@ function rmQuote(q) {
 function rmItem(r, from, asof) {
   if (!rmKeys(r, RM.fields) || !rmText(r.who, null, true) || !/^[a-z]+$/.test(r.who) || !byKey[r.who]) return false;
   if (!rmDay(r.said_on) || r.said_on < from || r.said_on > asof || !rmDay(r.baseline_asof)) return false;
-  if (!RM.venues.includes(r.venue) || !RM.access.includes(r.access) || !RM.vs.includes(r.vs_base) || !RM.reviews.includes(r.baseline_review)) return false;
+  if (!RM.venues.includes(r.venue) || !RM.access.includes(r.access) || !(RM.vs.includes(r.vs_base) || r.vs_base === RM.wait) || !RM.reviews.includes(r.baseline_review)) return false;
   if (typeof r.id !== "string" || !/^[0-9a-f]{12}$/.test(r.id)) return false;
   if (!Object.entries(RM.limits).every(([k, n]) => rmText(r[k], n))) return false;
   if (!rmText(r.quote) || (r.quote && !rmQuote(r.quote))) return false;
   if (!rmText(r.dissent) || (r.dissent && (!RM.sides.includes(r.dissent) || r.venue !== "투표"))) return false;
-  if (!Array.isArray(r.basis) || r.basis.length < 1 || r.basis.length > RM.basisMax) return false;
+  const wait = r.vs_base === RM.wait;
+  if (!Array.isArray(r.basis) || (!wait && r.basis.length < 1) || r.basis.length > RM.basisMax) return false;
+  if (wait && (RM.waitEmpty.some(k => (r[k] || "").length) || !r.source)) return false;
   if (!r.basis.every(b => rmKeys(b, ["path", "text"]) && rmText(b.path, RM.pathMax, true) && RM_PATH.test(b.path) && rmText(b.text, RM.basisText, true))) return false;
   return Array.isArray(r.tags) && new Set(r.tags).size === r.tags.length && r.tags.every(t => RM.tags.includes(t));
 }
@@ -1093,11 +1096,17 @@ function remarkLabel(r, p) {
   const base = p ? (r ? `기준선(${r.baseline_asof} · ${reviewKo(r.baseline_review)})` : `기준선(${reviewKo(reviewOf(p))})`) : "기준선(사람마다 기준일 · 확인함/초안)";
   return `자동 분류 — 언어 모델(AI)이 기사를 읽고 운영자가 정리한 ${base}에 견준 결과입니다. 사람 확인 없이 매일 올라가며 틀릴 수 있고, 예측이 아닙니다. 인용은 발언자 본인의 말을 15단어 이내로 옮긴 것입니다.`;
 }
+/* 아직 기준선에 견주지 않은 발언 — 수집기가 모은 날짜 · 사람 · 제목이나 머리글의 말만 있다. 분류되면 같은 id의 발언이 그 자리를 바꾼다 */
+const rmWaiting = r => r.vs_base === RM.wait;
+function waitNote(list) {
+  return list.some(rmWaiting) ? el("p", { class: "rm-label", text: `‘${RM.wait}’은 모으기만 하고 아직 견주지 않은 발언입니다. 판정이 아니며, 분류가 끝나면 결과로 바뀝니다.` }) : null;
+}
+function rmCount(list) { const n = list.filter(rmWaiting).length; return `${list.length}건` + (n ? `(${RM.wait} ${n})` : ""); }
 /* 인용 · 발언의 출처 — 매체(비면 '매체 미기재') · 요약 제목. 제목(title)은 분류할 때 언어 모델이 기사를 한 줄로 줄인 것이라
    기사 원제처럼 보이지 않게 '요약 제목 ‘…’'으로 적는다. 둘 다 비면 운영자가 모은 기사라고만 */
 function rmSource(r) {
   if (!r.source && !r.title) return "출처: 운영자가 모은 기사(매체 미기재)";
-  return "출처: " + (r.source || "매체 미기재") + (r.title ? ` · 요약 제목 ‘${r.title}’` : "");
+  return "출처: " + (r.source || "매체 미기재") + (r.title ? ` · ${rmWaiting(r) ? "제목" : "요약 제목"} ‘${r.title}’` : "");
 }
 function rmHearsay(r) { return r.access === "전언" ? el("span", { class: "cert guess", title: "본인이 한 말이 아니라 남이 옮긴 것", text: "전언" }) : null; }
 /* 전언인데 '평소보다'인 발언(투표 밖) — 통신사 속보 머리글의 말만 보고 내린 판정이라 칩 바로 뒤에 밝힌다(2027-01-02 운영자 결정).
@@ -1125,28 +1134,28 @@ function remarkCard(r, ref) {
       vsChip(r.vs_base), rmWire(r),
       side ? el("span", { class: "rm-dis " + side.cls, text: `반대표 ${side.mark} ${r.dissent}` }) : null,
       ...r.tags.map(t => el("span", { class: "cert", text: t })),
-      ref && r.baseline_asof !== ref.baseline_asof
+      ref && !rmWaiting(r) && r.baseline_asof !== ref.baseline_asof
         ? el("span", { class: "cert", title: "이 발언이 견준 기준선의 기준일 — 처음 공개한 날의 것으로 고정", text: `기준선 ${r.baseline_asof}` }) : null),
     r.topic ? el("p", { class: "rm-topic", text: r.topic }) : null,
     r.quote ? el("p", { class: "rm-quote", lang: "en", text: `“${r.quote}”` }) : null,
     r.why ? el("p", { class: "rm-why", text: r.why }) : null,
     r.conditional ? el("p", { class: "rm-cond" }, el("b", { text: "조건: " }), r.conditional) : null,
-    el("p", { class: "rm-basis" }, el("b", { text: "견준 항목: " }), r.basis.map(b => b.text).join(" · ")),
+    rmWaiting(r) ? null : el("p", { class: "rm-basis" }, el("b", { text: "견준 항목: " }), r.basis.map(b => b.text).join(" · ")),
     r.quote || r.source || r.title ? el("p", { class: "rm-src", text: rmSource(r) }) : null);          // 인용이 있으면 출처 줄은 늘 있다
 }
 /* 사람 파일의 칸 — 최신순 8개, 나머지는 접어 둔다 */
 function fillRemarks(sec, p) {
-  const mine = remarks.state === "ok" ? remarks.list.filter(r => r.who === p.key) : [];
+  const mine = remarks.state === "ok" ? remarks.list.filter(r => r.who === p.key) : [], ref = mine.find(r => !rmWaiting(r));   // 머리 문구의 기준선은 견준 발언의 것
   const kids = [el("div", { class: "sec-h" },
-    el("h3", { id: "h-new" }, "새 발언 — 기준선 대비(자동 분류)", mine.length ? el("span", { class: "tag", text: `${mine.length}건` }) : null),
-    el("p", { class: "rm-label", text: remarkLabel(mine[0], p) }))];
+    el("h3", { id: "h-new" }, "새 발언 — 기준선 대비(자동 분류)", mine.length ? el("span", { class: "tag", text: rmCount(mine) }) : null),
+    el("p", { class: "rm-label", text: remarkLabel(ref, p) }), waitNote(mine))];
   if (remarks.state === "wait") kids.push(rmNone("자동 발언 기록을 읽는 중…"));
   else if (remarks.state !== "ok") kids.push(rmNone("자동 발언 기록 없음"));
   else if (!mine.length) kids.push(rmNone(rmNoneFor()));
   else {
-    kids.push(el("ol", { class: "rm-list" }, ...mine.slice(0, RM.show).map(r => remarkCard(r, mine[0]))));
+    kids.push(el("ol", { class: "rm-list" }, ...mine.slice(0, RM.show).map(r => remarkCard(r, ref))));
     if (mine.length > RM.show) kids.push(el("details", { class: "rm-more" }, el("summary", { text: `나머지 ${mine.length - RM.show}건` }),
-      el("ol", { class: "rm-list" }, ...mine.slice(RM.show).map(r => remarkCard(r, mine[0])))));
+      el("ol", { class: "rm-list" }, ...mine.slice(RM.show).map(r => remarkCard(r, ref)))));
   }
   sec.replaceChildren(...kids);
 }
@@ -1166,7 +1175,7 @@ function paintStrip() {
   const head = el("div", { class: "rm-strip-h" }, el("h2", { id: "h-rm-strip", text: "최근 발언 — 기준선 대비(자동 분류)" }),
     ok ? el("span", { class: "rm-count", title: "보류 = 내보내지 않은 발언(화자 확인 대기 · 사람이 내린 것). 노트북에서 평일 저녁에 다시 확인합니다 — 내용이 바뀌면 그날, 같으면 5~7일마다 이 날짜만 새로 적습니다. 10일 넘게 그대로면 갱신이 멈춘 것입니다. 출처: wb = 텔레그램 미리보기 속보 · tg = 같은 채널을 전용 계정의 텔레그램 클라이언트로 읽은 속보 · rss = 연준 이사회 · 지역 연은의 연설 · 증언 RSS — '출처 수집 중단'은 발언이 없었다는 뜻이 아니라 수집기가 볼 수 없었다는 뜻입니다.",
       text: `마지막 확인 ${remarks.asof}(내용이 같으면 5~7일마다 갱신) · `
-        + (rmBlind() ? `출처 수집 중단 — ${rmDown()}` : `${remarks.list.length}건`) + ` · 보류 ${remarks.held}`
+        + (rmBlind() ? `출처 수집 중단 — ${rmDown()}` : rmCount(remarks.list)) + ` · 보류 ${remarks.held}`
         + (!rmBlind() && rmDown() ? ` · 일부 출처 중단(${rmDown()})` : "")
         + (Date.parse(todayKST()) - Date.parse(remarks.asof) > RM.staleDays * 864e5 ? ` · ${RM.staleDays}일 넘게 확인 없음 — 갱신이 멈췄을 수 있음` : "") }) : null);
   const body = remarks.state === "wait" ? rmNone("자동 발언 기록을 읽는 중…")
@@ -1174,8 +1183,8 @@ function paintStrip() {
     : el("ol", { class: "rm-rows" }, ...list.map(r => el("li", { class: "rm-row" }, el("time", { text: r.said_on }), rmWho(byKey[r.who]),
       el("span", { class: "rm-venue", text: r.venue }), rmHearsay(r), vsChip(r.vs_base), rmWire(r), r.topic ? el("span", { class: "rm-topic", text: r.topic }) : null,
       r.quote ? el("span", { class: "rm-quote", lang: "en", text: `“${r.quote}”` }) : null,
-      r.quote ? el("span", { class: "rm-src", text: rmSource(r) }) : null)));          // 인용 바로 뒤에 출처
-  box.replaceChildren(head, el("p", { class: "rm-label", text: remarkLabel(null, null) }), body);
+      r.quote || rmWaiting(r) ? el("span", { class: "rm-src", text: rmSource(r) }) : null)));          // 인용 바로 뒤에 출처
+  box.replaceChildren(head, el("p", { class: "rm-label", text: remarkLabel(null, null) }), ...[waitNote(list)].filter(Boolean), body);
 }
 async function loadRemarks() {
   let got = null;

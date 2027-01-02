@@ -230,6 +230,38 @@ test('a verdict that rests on a wire headline says so — in the file and in the
   assert.deepEqual(byClass(t.strip(), 'rm-row').slice(0, 4).map(marks), want);
 });
 
+const waiting = (who, said_on, venue = '기타', more = {}) => remark(who, said_on, venue, Object.assign({ access: '전언', topic: '', vs_base: '분류 전', basis: [],
+  why: '', tags: [], title: '', source: 'FinancialJuice', baseline_asof: '2026-11-03', baseline_review: 'approved' }, more));
+test('a collected remark that is not classified yet is shown as waiting — no verdict, no basis, its own note, and the baseline label ignores it', async () => {
+  const list = [waiting('hammack', '2026-11-02'), waiting('hammack', '2026-11-01', '연설', { access: '직접', quote: '', title: 'Opening Remarks', source: 'Federal Reserve' }),
+    remark('hammack', '2026-10-30')];
+  const t = boot(file(list), '#hammack');
+  await settle();
+  const cards = byClass(t.sec(), 'rm');
+  assert.equal(cards.length, 3);
+  assert.equal(cards[0].textContent, '2026-11-02기타전언○ 분류 전“rates find the cracks”출처: FinancialJuice');          // 기준일 표시도 견준 항목도 없다
+  assert.equal(cards[1].textContent, '2026-11-01연설○ 분류 전출처: Federal Reserve · 제목 ‘Opening Remarks’');       // 원제 — '요약 제목'이 아니다
+  assert.ok(cards[0].cls().includes('wait'));
+  assert.match(t.sec().textContent, /\(자동 분류\)3건\(분류 전 2\)/);
+  assert.match(t.sec().textContent, /기준선\(2026-10-31 · 초안\)/);                                                   // 견준 발언의 기준선
+  assert.match(t.sec().textContent, /‘분류 전’은 모으기만 하고 아직 견주지 않은 발언입니다\. 판정이 아니며, 분류가 끝나면 결과로 바뀝니다\./);
+  assert.match(t.strip().textContent, / · 3건\(분류 전 2\) · 보류 2/);
+  assert.match(byClass(t.strip(), 'rm-row')[1].textContent, /연설○ 분류 전출처: Federal Reserve · 제목 ‘Opening Remarks’$/);
+  const only = boot(file([waiting('hammack', '2026-11-02')]), '#hammack');                                            // 견준 발언이 하나도 없어도 그린다
+  await settle();
+  assert.equal(byClass(only.sec(), 'rm').length, 1);
+  assert.doesNotMatch(boot(file(MANY)).doc.getElementById('file').textContent, /분류 전/);
+});
+
+test('a waiting remark that carries a verdict text, or a verdict without basis, is dropped alone', async () => {
+  for (const bad of [waiting('hammack', '2026-11-02', '기타', { why: '까닭' }), waiting('hammack', '2026-11-02', '기타', { source: '' }),
+    waiting('hammack', '2026-11-02', '기타', { tags: null }), remark('hammack', '2026-11-02', '기타', { basis: [] })]) {
+    const t = boot(file([bad, remark('hammack', '2026-10-30')]), '#hammack');
+    await settle();
+    assert.equal(byClass(t.sec(), 'rm').length, 1);
+  }
+});
+
 test('baseline review: the section tag follows the person (else the page), the remark label follows the remark it was compared with', async () => {
   const baseTag = t => byClass(t.doc.getElementById('file'), 'tag').map(n => n.textContent).find(s => s.startsWith('운영자 정리'));
   const list = [remark('warsh', '2026-11-01', '연설', { baseline_review: 'draft' }), remark('cook', '2026-10-30', '연설', { baseline_review: 'approved' })];

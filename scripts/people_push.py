@@ -71,6 +71,8 @@ BASIS_KEYS = ("path", "text")
 VENUES = ("기자회견", "연설", "인터뷰", "의회 증언", "투표", "의사록", "기고", "기타")
 ACCESS = ("직접", "전언")
 VS_BASE = ("평소와 같음", "평소보다 매파", "평소보다 비둘기", "새 주제")
+WAIT = "분류 전"                                             # 판정이 아니다 — 모았지만 아직 기준선에 견주지 않은 발언(2027-01-03 운영자 결정)
+WAIT_EMPTY = ("topic", "why", "conditional", "dissent", "basis", "tags")   # 견주지 않았으니 이 칸들은 빈다(반대로 판정이 있으면 basis가 있다)
 SIDES = ("인상", "인하", "동결", "문구")                     # 반대표 — venue=투표일 때만
 TAGS = ("블랙아웃 중 — 전언 확인", "기준선 초안")
 REVIEWS = ("draft", "approved")
@@ -173,7 +175,7 @@ def _remark(r, keys, lo, hi, today):
     said = _day(r["said_on"], "said_on")
     if not lo <= said <= hi:
         raise Bad("said_on")
-    for k, allowed in (("venue", VENUES), ("access", ACCESS), ("vs_base", VS_BASE), ("baseline_review", REVIEWS)):
+    for k, allowed in (("venue", VENUES), ("access", ACCESS), ("vs_base", VS_BASE + (WAIT,)), ("baseline_review", REVIEWS)):
         if type(r[k]) is not str or r[k] not in allowed:
             raise Bad(k)
     if type(r["id"]) is not str or not ID_RE.fullmatch(r["id"]) or r["id"] != remark_id(who, r["said_on"], r["venue"]):
@@ -187,8 +189,11 @@ def _remark(r, keys, lo, hi, today):
     if d and (d not in SIDES or r["venue"] != "투표"):
         raise Bad("dissent")
     basis = r["basis"]
-    if type(basis) is not list or not 1 <= len(basis) <= BASIS_MAX:
+    wait = r["vs_base"] == WAIT
+    if type(basis) is not list or not (wait or 1 <= len(basis) <= BASIS_MAX):
         raise Bad("basis")
+    if wait and (any(r[k] for k in WAIT_EMPTY) or not r["source"]):       # 견준 결과처럼 보이는 글이 없어야 하고, 어디서 모았는지는 있어야 한다
+        raise Bad("wait")
     for b in basis:
         if type(b) is not dict or set(b) != set(BASIS_KEYS):
             raise Bad("basis")

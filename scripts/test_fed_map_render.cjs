@@ -123,6 +123,13 @@ test("속보 머리글로 내린 '평소보다' 판정에는 (속보 기준)을 
   }
 });
 
+test("아직 분류하지 않은 발언은 '분류 전'으로 적고 AI가 분류했다고 하지 않는다", async () => {
+  const r = remark('logan', '2026-12-20', { id: '00000000000a', venue: '기타', access: '전언', topic: '', vs_base: '분류 전', basis: [], why: '', conditional: '', tags: [], source: 'FinancialJuice' });
+  const page = await boot(file([r])), card = page.open(DATA.people.find(p => p.key === 'logan'));
+  assert.ok(card.includes('최근 발언 2026-12-20 · 기타 · 분류 전모으기만 하고 아직 분류하지 않은 발언이다. 전언.'), card);
+  assert.ok(!card.includes('AI가 분류한'), card);
+});
+
 test('최근 발언 — 가장 새것 하나, 전언 표시, 오늘 뒤의 날짜는 쓰지 않는다', async () => {
   const list = [remark('logan', '2026-12-20', { id: '00000000000a', topic: '옛 주제' }), remark('logan', '2027-01-12', { id: '00000000000b', topic: '새 주제', access: '전언' })];
   const who = k => DATA.people.find(p => p.key === k);

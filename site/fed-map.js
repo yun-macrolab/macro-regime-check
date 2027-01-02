@@ -39,6 +39,7 @@ const RM = {
   venues: ["기자회견", "연설", "인터뷰", "의회 증언", "투표", "의사록", "기고", "기타"],
   access: ["직접", "전언"],
   vs: ["평소와 같음", "평소보다 매파", "평소보다 비둘기", "새 주제"],
+  wait: "분류 전", waitEmpty: ["topic", "why", "conditional", "dissent", "basis", "tags"],   // 판정이 아니다 — 모았지만 아직 견주지 않은 발언(2027-01-03)
   sides: ["인상", "인하", "동결", "문구"],
   tags: ["블랙아웃 중 — 전언 확인", "기준선 초안"],
   reviews: ["draft", "approved"],
@@ -68,12 +69,14 @@ function rmQuote(q) {
 function rmItem(r, from, asof) {
   if (!rmKeys(r, RM.fields) || !rmText(r.who, null, true) || !/^[a-z]+$/.test(r.who) || !byKey[r.who]) return false;
   if (!rmDay(r.said_on) || r.said_on < from || r.said_on > asof || !rmDay(r.baseline_asof)) return false;
-  if (!RM.venues.includes(r.venue) || !RM.access.includes(r.access) || !RM.vs.includes(r.vs_base) || !RM.reviews.includes(r.baseline_review)) return false;
+  if (!RM.venues.includes(r.venue) || !RM.access.includes(r.access) || !(RM.vs.includes(r.vs_base) || r.vs_base === RM.wait) || !RM.reviews.includes(r.baseline_review)) return false;
   if (typeof r.id !== "string" || !/^[0-9a-f]{12}$/.test(r.id)) return false;
   if (!Object.entries(RM.limits).every(([k, n]) => rmText(r[k], n))) return false;
   if (!rmText(r.quote) || (r.quote && !rmQuote(r.quote))) return false;
   if (!rmText(r.dissent) || (r.dissent && (!RM.sides.includes(r.dissent) || r.venue !== "투표"))) return false;
-  if (!Array.isArray(r.basis) || r.basis.length < 1 || r.basis.length > RM.basisMax) return false;
+  const wait = r.vs_base === RM.wait;
+  if (!Array.isArray(r.basis) || (!wait && r.basis.length < 1) || r.basis.length > RM.basisMax) return false;
+  if (wait && (RM.waitEmpty.some(k => (r[k] || "").length) || !r.source)) return false;
   if (!r.basis.every(b => rmKeys(b, ["path", "text"]) && rmText(b.path, RM.pathMax, true) && RM_PATH.test(b.path) && rmText(b.text, RM.basisText, true))) return false;
   return Array.isArray(r.tags) && new Set(r.tags).size === r.tags.length && r.tags.every(t => RM.tags.includes(t));
 }
@@ -180,7 +183,7 @@ function paintCard(p) {
   if (!state.path) {      /* 길 보기에서는 목록이 바로 보이게 나머지를 접는다 */
     box.append(line); if (p.voter_note) box.append(el("p", "warn", p.voter_note)); if (p.camp && p.stance_now == null) box.append(el("p", "sub", `위치는 판단 보류: ${p.stance_basis || "근거 없음"}`));
     box.append(el("hr")); const r = remarks.list.find(q => q.who === p.key && q.said_on <= today), st = remarkState();
-    box.append(r ? el("p", "", `최근 발언 ${r.said_on} · ${r.topic} · ${r.vs_base}${/판정 보류/.test(r.why) ? "(판정 보류)" : r.access === "전언" && r.venue !== "투표" && /^평소보다 /.test(r.vs_base) ? "(속보 기준)" : ""}${r.conditional ? " · 조건부" : ""}`) : el("p", "sub", remarks.state === "ok" ? "자동 발언 기록 없음" : st.text)); if (r) box.append(el("p", "sub", `AI가 분류한 기록이며 사람이 확인하지 않았다.${r.access === "전언" ? " 전언." : ""}`)); if (remarks.state === "ok" && st.warn) box.append(el("p", "warn", st.text));
+    box.append(r ? el("p", "", `최근 발언 ${r.said_on} · ${r.topic || r.venue} · ${r.vs_base}${/판정 보류/.test(r.why) ? "(판정 보류)" : r.access === "전언" && r.venue !== "투표" && /^평소보다 /.test(r.vs_base) ? "(속보 기준)" : ""}${r.conditional ? " · 조건부" : ""}`) : el("p", "sub", remarks.state === "ok" ? "자동 발언 기록 없음" : st.text)); if (r) box.append(el("p", "sub", `${r.vs_base === RM.wait ? "모으기만 하고 아직 분류하지 않은 발언이다." : "AI가 분류한 기록이며 사람이 확인하지 않았다."}${r.access === "전언" ? " 전언." : ""}`)); if (remarks.state === "ok" && st.warn) box.append(el("p", "warn", st.text));
   }
   const list = routeOf(p), und = list.filter(t => t.years === "연도 미상").length, dbt = list.filter(t => t.doubt).length, out = list.filter(t => t.abroad).length;
   if (state.path) { const ol = el("ol", "steps"); list.forEach((t, i) => { const n = el("li"), w = el("span", "sw"); w.style.background = (KIND[t.j.kind] || KIND.other)[1]; n.append(el("b", "", i + 1), w, t.j.org_ko, el("small", "", [t.years, t.doubt && "확인 전", t.abroad && "해외"].filter(Boolean).join(" · "))); ol.append(n); });

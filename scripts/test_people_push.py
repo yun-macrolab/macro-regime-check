@@ -56,6 +56,12 @@ def remark(who="warsh", said_on="2026-10-28", venue="기자회견", **over):
     return r
 
 
+def waiting(who="warsh", said_on="2026-10-28", venue="기타", **over):
+    """모았지만 아직 견주지 않은 발언(2027-01-03)."""
+    return remark(who, said_on, venue, **{**dict(access="전언", topic="", vs_base="분류 전", basis=[], why="", title="", tags=[],
+                                                 source="FinancialJuice"), **over})
+
+
 def source(remarks=None, **over):
     d = {"schema": P.SCHEMA, "generated_at": "2026-11-04T13:05:12+09:00", "window_from": "2025-11-04",
          "remarks": [remark(), remark("cook", "2026-10-28", "투표", vs_base="평소보다 매파", dissent="인상", quote=""),
@@ -192,6 +198,8 @@ class ContractTest(unittest.TestCase):
         self.assertEqual(P.VENUES, ("기자회견", "연설", "인터뷰", "의회 증언", "투표", "의사록", "기고", "기타"))
         self.assertEqual(P.ACCESS, ("직접", "전언"))
         self.assertEqual(P.VS_BASE, ("평소와 같음", "평소보다 매파", "평소보다 비둘기", "새 주제"))
+        self.assertEqual(P.WAIT, "분류 전")                                       # 판정 낱말이 아니라 따로 둔다
+        self.assertEqual(P.WAIT_EMPTY, ("topic", "why", "conditional", "dissent", "basis", "tags"))
         self.assertEqual(P.SIDES, ("인상", "인하", "동결", "문구"))
         self.assertEqual(P.TAGS, ("블랙아웃 중 — 전언 확인", "기준선 초안"))
         self.assertEqual(P.REVIEWS, ("draft", "approved"))
@@ -375,11 +383,19 @@ class RuleTest(unittest.TestCase):
                      dict(r, quote="tab\there"), dict(r, basis=[{"path": "baseline.usual[0]", "text": "주소 http://x"}]),
                      dict(r, conditional="﻿머리")],
             "topic": [dict(r, topic=5)],
+            # '분류 전'은 견준 결과처럼 보이는 글이 하나도 없어야 하고 출처는 있어야 한다
+            "wait": [waiting(topic="주제"), waiting(why="까닭"), waiting(conditional="조건"), waiting(tags=["기준선 초안"]),
+                     waiting(basis=r["basis"]), waiting(venue="투표", dissent="인상"), waiting(source="")],
         }
         for why, rs in cases.items():
             for i, x in enumerate(rs):
                 with self.subTest(why=why, i=i):
                     self.assertEqual(why_of(source([x])), why)
+
+    def test_waiting_remark_passes_as_it_is(self):
+        for r in (waiting(), waiting(quote="", title="Opening Remarks"), waiting(quote="", title="")):
+            self.assertIsNone(why_of(source([r, remark("cook")])))
+        self.assertEqual(why_of(source([waiting(basis={})])), "basis")
 
     def test_one_remark_per_who_day_venue(self):
         self.assertEqual(why_of(source([remark(), remark(quote="other")])), "duplicate")

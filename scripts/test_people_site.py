@@ -269,6 +269,8 @@ class RemarksCodeTest(unittest.TestCase):
                            ("sides", P.SIDES), ("tags", P.TAGS), ("reviews", P.REVIEWS)):
             self.assertEqual(tuple(js_array(b, name)), want, name)
         self.assertEqual(VS_BASE, P.VS_BASE)
+        self.assertIn(f'wait: "{P.WAIT}"', b)                                    # '분류 전'은 판정 목록 밖에 있다
+        self.assertEqual(tuple(js_array(b, "waitEmpty")), P.WAIT_EMPTY)
         # 전환기(2026-12-05) — 화면도 'people-remarks/1'을 sources 없이 읽고, 수집 출처 상태의 이름 · 코드 · 칸은 게시기와 같다
         self.assertEqual((f'schemaV1: "{P.SCHEMAS[0]}"' in b, tuple(js_array(b, "topV1"))), (True, P.PUBLIC_KEYS_V1))
         for name, want in (("sourceNames", P.SOURCE_NAMES), ("sourceCodes", P.SOURCE_CODES), ("sourceEntry", P.SOURCE_ENTRY)):
@@ -320,7 +322,7 @@ class RemarksCodeTest(unittest.TestCase):
         self.assertIn("function reviewOf(p) { return p && RM.reviews.includes(p.review) ? p.review : DATA.review; }", self.block)
         body = js[js.index("function renderFile("):js.index("function routeTexts(")]
         self.assertIn('"운영자 정리 · " + reviewKo(reviewOf(p))', body)
-        self.assertIn("remarkLabel(mine[0], p)", self.block)
+        self.assertIn("remarkLabel(ref, p)", self.block)
         self.assertNotIn("DATA.review === \"approved\" ? \"확인함\"", js)
         for p in load_data(read("people-data.js"))["people"]:
             if "review" in p:
@@ -331,7 +333,7 @@ class RemarksCodeTest(unittest.TestCase):
         # 인용 바로 뒤에, 전언 표시도 함께. 제목(title)은 분류할 때 언어 모델이 쓴 한 줄이라 기사 원제처럼 적지 않는다(2026-11-10 점검)
         b = self.block
         self.assertIn('if (!r.source && !r.title) return "출처: 운영자가 모은 기사(매체 미기재)";', b)
-        self.assertIn('return "출처: " + (r.source || "매체 미기재") + (r.title ? ` · 요약 제목 ‘${r.title}’` : "");', b)
+        self.assertIn('return "출처: " + (r.source || "매체 미기재") + (r.title ? ` · ${rmWaiting(r) ? "제목" : "요약 제목"} ‘${r.title}’` : "");', b)
         self.assertEqual(b.count("rmHearsay(r)"), 3)                             # 정의 · 사람 파일 · 머리 띠
         strip = b[b.index("function paintStrip"):b.index("async function loadRemarks")]
         self.assertLess(strip.index("r.quote ? el(\"span\", { class: \"rm-quote\""), strip.index("rmSource(r)"))
